@@ -358,13 +358,19 @@ export default function StudyLoop({
     }
   };
 
+  const allRated = queue.every((w) => Boolean(ratedMap[w.id]));
+  const hasMicroReading = Boolean(geminiApiKey);
+  const totalStageCount = hasMicroReading ? 3 : 2;
+
   const totalSteps = queue.length * 2;
   const completedSteps =
     phase === 'recall'
       ? Object.keys(ratedMap).length
-      : phase === 'completed'
-        ? totalSteps
-        : queue.length + index + (phase === 'speaking-prompt' ? 0.5 : 0);
+      : phase === 'micro-reading'
+        ? queue.length
+        : phase === 'completed'
+          ? totalSteps
+          : queue.length + index + (phase === 'speaking-prompt' ? 0.5 : 0);
   const progressPct = Math.min(100, Math.round((completedSteps / totalSteps) * 100));
 
   if (phase === 'completed') {
@@ -394,29 +400,42 @@ export default function StudyLoop({
           結束本次練習
         </button>
 
-        <div className="dot-nav" aria-label="單字進度導覽">
-          {queue.map((w, i) => {
-            const isDone =
-              phase === 'recall' ? Boolean(ratedMap[w.id]) : Boolean(spokenDoneMap[w.id]);
-            return (
-              <button
-                key={w.id}
-                type="button"
-                className={`dot-btn ${i === index ? 'current' : ''} ${isDone ? 'done' : ''}`}
-                title={`${w.term}`}
-                aria-label={`跳至第 ${i + 1} 個單字 ${w.term}`}
-                onClick={() => handleGoToIndex(i)}
-              >
-                {isDone && i !== index ? <Check size={13} /> : i + 1}
-              </button>
-            );
-          })}
-        </div>
+        {phase !== 'micro-reading' ? (
+          <div className="dot-nav" aria-label="單字進度導覽">
+            {queue.map((w, i) => {
+              const isDone =
+                phase === 'recall' ? Boolean(ratedMap[w.id]) : Boolean(spokenDoneMap[w.id]);
+              return (
+                <button
+                  key={w.id}
+                  type="button"
+                  className={`dot-btn ${i === index ? 'current' : ''} ${isDone ? 'done' : ''}`}
+                  title={`${w.term}`}
+                  aria-label={`跳至第 ${i + 1} 個單字 ${w.term}`}
+                  onClick={() => handleGoToIndex(i)}
+                >
+                  {isDone && i !== index ? <Check size={13} /> : i + 1}
+                </button>
+              );
+            })}
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            onClick={() => setPhase('recall')}
+          >
+            <ChevronLeft size={16} />
+            返回單字回憶
+          </button>
+        )}
 
         <span className="badge">
           {phase === 'recall'
-            ? `階段 1/2：主動回憶 (${index + 1} / ${queue.length})`
-            : `階段 2/2：職場口說閉環 (${index + 1} / ${queue.length})`}
+            ? `階段 1/${totalStageCount}：主動回憶 (${index + 1} / ${queue.length})`
+            : phase === 'micro-reading'
+              ? `階段 2/${totalStageCount}：本輪單字微閱讀`
+              : `階段 ${totalStageCount}/${totalStageCount}：職場口說閉環 (${index + 1} / ${queue.length})`}
         </span>
       </div>
 
@@ -481,10 +500,22 @@ export default function StudyLoop({
                 <button
                   type="button"
                   className="btn btn-primary"
-                  onClick={() => setPhase('speaking-warmup')}
+                  onClick={() => {
+                    setIndex(0);
+                    setPhase('speaking-warmup');
+                  }}
                 >
-                  讀完了，進入階段 2：職場口說閉環
+                  讀完了，進入階段 3：職場口說閉環
                   <ArrowRight size={16} />
+                </button>
+                <button
+                  type="button"
+                  className="btn"
+                  disabled={storyLoading}
+                  onClick={handleGenerateMicroStory}
+                >
+                  <Sparkles size={15} />
+                  {storyLoading ? '重新生成中...' : '換一篇短文'}
                 </button>
               </div>
             </div>
@@ -496,6 +527,24 @@ export default function StudyLoop({
 
       {phase === 'recall' && (
         <div className="card study-card">
+          {allRated && (
+            <div className="alert success row-between" style={{ marginTop: 0, marginBottom: '1rem' }}>
+              <span>
+                本輪 {queue.length} 個單字皆已完成記憶評分！你可以繼續回顧卡片，或直接進入下一階段。
+              </span>
+              <button
+                type="button"
+                className="btn btn-success"
+                onClick={() => {
+                  setIndex(0);
+                  setPhase(hasMicroReading ? 'micro-reading' : 'speaking-warmup');
+                }}
+              >
+                {hasMicroReading ? '進入微閱讀階段' : '進入口說閉環階段'}
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          )}
           <div className="term-hero">
             <div>
               <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap' }}>
