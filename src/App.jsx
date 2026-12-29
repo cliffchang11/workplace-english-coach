@@ -207,10 +207,51 @@ export default function App() {
   const handleResumeSession = () => {
     const session = userState.activeSession;
     if (!session || !Array.isArray(session.queueIds)) return;
+    const todayStr = formatDateISO();
+    const dailyLimit = userState.settings.dailyNewLimit || 5;
     const byId = new Map(allVocab.map((w) => [w.id, w]));
-    const restoredQueue = session.queueIds.map((id) => byId.get(id)).filter(Boolean);
+
+    const sessionIds = session.queueIds.filter((id) => byId.has(id));
+    const learnedTodayIds = allVocab
+      .filter((w) => userState.vocabProgress[w.id]?.lastReviewed === todayStr)
+      .map((w) => w.id);
+
+    // 若舊的 activeSession 少於今日設定單位，自動併入今日已學單字並補齊至 dailyLimit
+    const mergedSet = new Set([...learnedTodayIds, ...sessionIds]);
+    const restoredQueue = Array.from(mergedSet)
+      .map((id) => byId.get(id))
+      .filter(Boolean);
+
+    if (restoredQueue.length < dailyLimit) {
+      const extra = buildStudyQueue(
+        allVocab.filter((w) => !mergedSet.has(w.id)),
+        userState.vocabProgress,
+        { newLimit: dailyLimit - restoredQueue.length, mode: 'daily', todayStr }
+      );
+      for (const w of extra) {
+        if (restoredQueue.length >= dailyLimit) break;
+        if (!mergedSet.has(w.id)) {
+          mergedSet.add(w.id);
+          restoredQueue.push(w);
+        }
+      }
+    }
+
     if (restoredQueue.length === 0) return;
-    setResumeSessionData(session);
+
+    const mergedRated = { ...(session.ratedMap || {}) };
+    const mergedRevealed = { ...(session.revealedMap || {}) };
+    learnedTodayIds.forEach((id) => {
+      if (!mergedRated[id]) mergedRated[id] = 'done';
+      mergedRevealed[id] = true;
+    });
+
+    setResumeSessionData({
+      ...session,
+      queueIds: restoredQueue.map((w) => w.id),
+      ratedMap: mergedRated,
+      revealedMap: mergedRevealed,
+    });
     setStudyQueue(restoredQueue);
     setTab('study');
   };
