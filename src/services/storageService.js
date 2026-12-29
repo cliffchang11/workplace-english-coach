@@ -73,7 +73,11 @@ export async function loadUserState(user) {
     };
   } catch (err) {
     console.warn('Firestore load failed, falling back to local cache:', err);
-    return { state: loadLocalState(uid), mode: 'local-fallback' };
+    return {
+      state: loadLocalState(uid),
+      mode: 'local-fallback',
+      error: err?.code || err?.message || 'Firestore 連線失敗',
+    };
   }
 }
 
@@ -93,7 +97,10 @@ export async function saveUserState(user, nextState) {
     return { mode: 'cloud' };
   } catch (err) {
     console.warn('Firestore save failed, saved locally:', err);
-    return { mode: 'local-fallback' };
+    return {
+      mode: 'local-fallback',
+      error: err?.code || err?.message || 'Firestore 寫入失敗',
+    };
   }
 }
 

@@ -44,7 +44,7 @@ export default function App() {
   const [geminiKey, setGeminiKey] = useState(() => getGeminiApiKey());
   const [showSettings, setShowSettings] = useState(false);
   const [authError, setAuthError] = useState('');
-  const [popupBlocked, setPopupBlocked] = useState(false);
+  const [syncError, setSyncError] = useState('');
 
   const refreshAuthAndData = useCallback(() => {
     setCloudEnabled(isCloudConfigured());
@@ -53,11 +53,15 @@ export default function App() {
         setUser(firebaseUser);
         if (firebaseUser) {
           setAuthError('');
-          setPopupBlocked(false);
         }
-        const { state, mode } = await loadUserState(firebaseUser);
+        const { state, mode, error } = await loadUserState(firebaseUser);
         setUserState(state);
         setSyncMode(mode);
+        setSyncError(
+          mode === 'local-fallback'
+            ? `已登入 Google，但 Firestore 雲端同步失敗（${error || '請確認已在 Firebase Console 建立 Firestore Database 並發布安全規則'}），目前暫存於本機。`
+            : ''
+        );
       },
       (errMsg) => {
         setAuthError(errMsg);
@@ -79,7 +83,16 @@ export default function App() {
     async (updater) => {
       setUserState((prev) => {
         const next = typeof updater === 'function' ? updater(prev) : updater;
-        saveUserState(user, next).then(({ mode }) => setSyncMode(mode));
+        saveUserState(user, next).then(({ mode, error }) => {
+          setSyncMode(mode);
+          if (mode === 'local-fallback') {
+            setSyncError(
+              `Firestore 寫入失敗（${error || '權限不足或資料庫未建立'}），已先暫存於本機。`
+            );
+          } else if (mode === 'cloud') {
+            setSyncError('');
+          }
+        });
         return next;
       });
     },
@@ -148,14 +161,12 @@ export default function App() {
     }));
   };
 
-  const handleGoogleLogin = async (useRedirect = false) => {
+  const handleGoogleLogin = async () => {
     setAuthError('');
-    setPopupBlocked(false);
     try {
-      await signInWithGoogle({ useRedirect });
+      await signInWithGoogle();
     } catch (err) {
       if (err?.code === 'auth/popup-blocked') {
-        setPopupBlocked(true);
         setAuthError(
           '瀏覽器封鎖了 Google 登入彈出視窗！請點擊網址列右側的「封鎖彈出式視窗」圖示並選擇「永遠允許」，再點一次「Google 登入」即可。'
         );
@@ -209,7 +220,7 @@ export default function App() {
                 {user.displayName || '登出'}
               </button>
             ) : (
-              <button type="button" className="btn btn-primary" onClick={() => handleGoogleLogin(false)}>
+              <button type="button" className="btn btn-primary" onClick={handleGoogleLogin}>
                 <LogIn size={15} />
                 Google 登入
               </button>
@@ -228,20 +239,8 @@ export default function App() {
       </header>
 
       <main className="main-container">
-        {authError && (
-          <div className="alert warning row-between">
-            <span>{authError}</span>
-            {popupBlocked && (
-              <button
-                type="button"
-                className="btn"
-                onClick={() => handleGoogleLogin(true)}
-              >
-                改用跳轉登入
-              </button>
-            )}
-          </div>
-        )}
+        {authError && <div className="alert warning">{authError}</div>}
+        {syncError && <div className="alert danger">{syncError}</div>}
 
         {tab === 'dashboard' && (
           <Dashboard
