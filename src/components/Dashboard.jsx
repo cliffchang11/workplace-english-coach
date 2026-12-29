@@ -30,7 +30,8 @@ export default function Dashboard({
 
   const dailyLimit = settings.dailyNewLimit || 5;
   const remainingNew = getRemainingDailyNewCount(stats, dailyLimit, todayStr);
-  const plannedNew = Math.min(dailyLimit, newWords.length);
+  const cohortExtraNeeded = Math.max(0, Math.min(remainingNew, newWords.length));
+  const plannedTotal = Math.max(learnedTodayCount, Math.min(dailyLimit, learnedTodayCount + dueWords.length + cohortExtraNeeded));
 
   const hasValidResume =
     activeSession &&
@@ -110,21 +111,21 @@ export default function Dashboard({
         )}
 
         <div className="alert info" style={{ marginTop: '1rem' }}>
-          本次預計練習（每輪以 <strong>{dailyLimit}</strong> 個新字為單位）：
-          <strong>{dueWords.length}</strong> 個到期複習字 ＋{' '}
-          <strong>{plannedNew}</strong> 個新單字（共{' '}
-          <strong>{dueWords.length + plannedNew}</strong> 個單字進入學完即說閉環）。
+          今日單字組以 <strong>{dailyLimit}</strong> 個字為單位（已包含今日已學的{' '}
+          <strong>{learnedTodayCount}</strong> 字，將補齊剩餘{' '}
+          <strong>{cohortExtraNeeded}</strong> 個新字，共{' '}
+          <strong>{plannedTotal}</strong> 字可隨時回顧與接續口說）。
         </div>
 
         <div className="row-actions">
           <button
             type="button"
             className="btn btn-primary"
-            disabled={dueWords.length + plannedNew === 0}
+            disabled={plannedTotal === 0}
             onClick={onStartDailyLoop}
           >
             <Play size={16} />
-            開始本輪閉環學習（{dueWords.length + plannedNew} 字）
+            開始本輪閉環學習（{plannedTotal} 字）
           </button>
 
           <button

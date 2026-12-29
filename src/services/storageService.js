@@ -21,6 +21,7 @@ export const DEFAULT_USER_STATE = {
     geminiApiKey: '',
   },
   activeSession: null,
+  todayCohort: null,
 };
 
 function getLocalKey(uid) {
@@ -38,6 +39,7 @@ export function loadLocalState(uid) {
       stats: { ...DEFAULT_USER_STATE.stats, ...(parsed.stats || {}) },
       settings: { ...DEFAULT_USER_STATE.settings, ...(parsed.settings || {}) },
       activeSession: parsed.activeSession || null,
+      todayCohort: parsed.todayCohort || null,
     };
   } catch {
     return structuredClone(DEFAULT_USER_STATE);
@@ -72,6 +74,7 @@ export async function loadUserState(user) {
         stats: { ...DEFAULT_USER_STATE.stats, ...(data.stats || {}) },
         settings: { ...DEFAULT_USER_STATE.settings, ...(data.settings || {}) },
         activeSession: data.activeSession || null,
+        todayCohort: data.todayCohort || null,
       },
       mode: 'cloud',
     };

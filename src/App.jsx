@@ -113,17 +113,83 @@ export default function App() {
 
   const handleStartDailyLoop = (category = 'all') => {
     const todayStr = formatDateISO();
-    const targetVocab =
-      category === 'all'
-        ? allVocab
-        : allVocab.filter((w) => (w.category || 'custom') === category);
-    const q = buildStudyQueue(targetVocab, userState.vocabProgress, {
-      newLimit: userState.settings.dailyNewLimit || 5,
-      mode: 'daily',
-      todayStr,
+    if (category !== 'all') {
+      const targetVocab = allVocab.filter((w) => (w.category || 'custom') === category);
+      const q = buildStudyQueue(targetVocab, userState.vocabProgress, {
+        newLimit: userState.settings.dailyNewLimit || 5,
+        mode: 'daily',
+        todayStr,
+      });
+      setResumeSessionData(null);
+      setStudyQueue(q);
+      setTab('study');
+      return;
+    }
+
+    const dailyLimit = userState.settings.dailyNewLimit || 5;
+    const byId = new Map(allVocab.map((w) => [w.id, w]));
+
+    // 1. 保留今日既有的 cohort 與今天已評分過的單字
+    const existingIds =
+      userState.todayCohort?.date === todayStr && Array.isArray(userState.todayCohort.wordIds)
+        ? userState.todayCohort.wordIds.filter((id) => byId.has(id))
+        : [];
+    const learnedTodayIds = allVocab
+      .filter((w) => userState.vocabProgress[w.id]?.lastReviewed === todayStr)
+      .map((w) => w.id);
+
+    const cohortIdSet = new Set([...existingIds, ...learnedTodayIds]);
+    const cohortWords = Array.from(cohortIdSet)
+      .map((id) => byId.get(id))
+      .filter(Boolean);
+
+    // 2. 若不足每日設定數量（例如已學 8 個、設定 10 個，就補上 2 個），補齊到 dailyLimit
+    if (cohortWords.length < dailyLimit) {
+      const candidates = buildStudyQueue(
+        allVocab.filter((w) => !cohortIdSet.has(w.id)),
+        userState.vocabProgress,
+        {
+          newLimit: dailyLimit - cohortWords.length,
+          mode: 'daily',
+          todayStr,
+        }
+      );
+      for (const w of candidates) {
+        if (cohortWords.length >= dailyLimit) break;
+        if (!cohortIdSet.has(w.id)) {
+          cohortIdSet.add(w.id);
+          cohortWords.push(w);
+        }
+      }
+    }
+
+    const nextCohortIds = cohortWords.map((w) => w.id);
+    persistState((prev) => ({
+      ...prev,
+      todayCohort: { date: todayStr, wordIds: nextCohortIds },
+    }));
+
+    // 3. 前面今日已學過的字標記為已評分（圓點顯示打勾，可隨時點回去看），游標自動停在第一個未評分單字
+    const ratedMap = {};
+    const revealedMap = {};
+    cohortWords.forEach((w) => {
+      if (userState.vocabProgress[w.id]?.lastReviewed === todayStr) {
+        ratedMap[w.id] = 'done';
+        revealedMap[w.id] = true;
+      }
     });
-    setResumeSessionData(null);
-    setStudyQueue(q);
+    const firstUnratedIdx = cohortWords.findIndex((w) => !ratedMap[w.id]);
+
+    setResumeSessionData({
+      date: todayStr,
+      queueIds: nextCohortIds,
+      phase: 'recall',
+      index: firstUnratedIdx === -1 ? 0 : firstUnratedIdx,
+      ratedMap,
+      revealedMap,
+      spokenDoneMap: {},
+    });
+    setStudyQueue(cohortWords);
     setTab('study');
   };
 
