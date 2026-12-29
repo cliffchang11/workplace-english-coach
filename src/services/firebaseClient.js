@@ -3,6 +3,8 @@ import {
   getAuth,
   GoogleAuthProvider,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
   signOut as firebaseSignOut,
   onAuthStateChanged,
 } from 'firebase/auth';
@@ -93,8 +95,16 @@ export async function signInWithGoogle() {
     throw new Error('尚未設定 Firebase 專案連線資訊，目前處於本機試用模式。');
   }
   const provider = new GoogleAuthProvider();
-  const result = await signInWithPopup(auth, provider);
-  return result.user;
+  try {
+    const result = await signInWithPopup(auth, provider);
+    return result.user;
+  } catch (err) {
+    if (err?.code === 'auth/popup-blocked') {
+      await signInWithRedirect(auth, provider);
+      return null;
+    }
+    throw err;
+  }
 }
 
 export async function signOutUser() {
@@ -110,6 +120,9 @@ export function subscribeAuth(callback) {
     callback(null);
     return () => {};
   }
+  getRedirectResult(auth).catch((err) => {
+    console.warn('Redirect sign-in check:', err);
+  });
   return onAuthStateChanged(auth, callback);
 }
 
