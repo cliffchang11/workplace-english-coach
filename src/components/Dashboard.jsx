@@ -1,16 +1,23 @@
 import React from 'react';
-import { Flame, BookOpen, Mic, RotateCcw, Play } from 'lucide-react';
-import { getDueWords, getNewWords, formatDateISO } from '../services/srsService';
+import { Flame, Mic, RotateCcw, Play, FastForward } from 'lucide-react';
+import {
+  getDueWords,
+  getNewWords,
+  getRemainingDailyNewCount,
+  formatDateISO,
+} from '../services/srsService';
 
 export default function Dashboard({
   allVocab,
   userState,
   onChangeDailyLimit,
   onStartDailyLoop,
+  onStartExtraLoop,
+  onResumeSession,
   onStartReviewOnly,
 }) {
   const todayStr = formatDateISO();
-  const { vocabProgress, stats, settings } = userState;
+  const { vocabProgress, stats, settings, activeSession } = userState;
 
   const dueWords = getDueWords(allVocab, vocabProgress, todayStr);
   const newWords = getNewWords(allVocab, vocabProgress);
@@ -19,9 +26,20 @@ export default function Dashboard({
   ).length;
   const learnedCount = Object.keys(vocabProgress).length;
   const isTodayStats = stats.todayDate === todayStr;
+  const learnedTodayCount = isTodayStats ? stats.todayNewCount || 0 : 0;
 
   const dailyLimit = settings.dailyNewLimit || 5;
-  const plannedNew = Math.min(dailyLimit, newWords.length);
+  const remainingNew = getRemainingDailyNewCount(stats, dailyLimit, todayStr);
+  const plannedNew = Math.min(remainingNew, newWords.length);
+
+  const hasValidResume =
+    activeSession &&
+    activeSession.date === todayStr &&
+    Array.isArray(activeSession.queueIds) &&
+    activeSession.queueIds.length > 0 &&
+    activeSession.phase !== 'completed';
+
+  const isDailyGoalDone = remainingNew === 0 && dueWords.length === 0;
 
   return (
     <div>
@@ -58,12 +76,13 @@ export default function Dashboard({
           <div>
             <h2 style={{ margin: '0 0 0.25rem' }}>今日學習閉環（單字回憶 ＋ 職場口說）</h2>
             <p style={{ margin: 0, color: 'var(--text-muted)' }}>
-              先透過主動回憶記住搭配詞，再立刻透過跟讀暖身與情境造句開口說出來。
+              今日新字進度：<strong>{learnedTodayCount} / {dailyLimit} 字</strong>
+              {remainingNew > 0 ? `（還差 ${remainingNew} 個新字達標）` : '（今日新字目標已達成！）'}
             </p>
           </div>
           <div>
             <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 4 }}>
-              每次新單字量
+              每日新單字目標
             </div>
             <div className="pill-group" role="group" aria-label="每次新單字量">
               {[3, 5, 10].map((num) => (
@@ -80,22 +99,53 @@ export default function Dashboard({
           </div>
         </div>
 
+        {hasValidResume && (
+          <div className="alert warning row-between" style={{ marginTop: '1rem' }}>
+            <span>
+              你有進行中的學習進度尚未完成（目前第 <strong>{(activeSession.index || 0) + 1} / {activeSession.queueIds.length}</strong> 題）。
+            </span>
+            <button type="button" className="btn btn-primary" onClick={onResumeSession}>
+              <FastForward size={16} />
+              繼續上次未完成進度
+            </button>
+          </div>
+        )}
+
         <div className="alert info" style={{ marginTop: '1rem' }}>
-          本次預計練習：<strong>{dueWords.length}</strong> 個到期複習字 ＋{' '}
-          <strong>{plannedNew}</strong> 個新單字（共{' '}
-          <strong>{dueWords.length + plannedNew}</strong> 個單字進入學完即說閉環）。
+          {isDailyGoalDone ? (
+            <span>
+              今日目標已全部完成！你可以複習已學過的單字，或選擇額外加練新單字。
+            </span>
+          ) : (
+            <span>
+              本次預計練習：<strong>{dueWords.length}</strong> 個到期複習字 ＋{' '}
+              <strong>{plannedNew}</strong> 個今日剩餘新單字（共{' '}
+              <strong>{dueWords.length + plannedNew}</strong> 個單字進入學完即說閉環）。
+            </span>
+          )}
         </div>
 
         <div className="row-actions">
-          <button
-            type="button"
-            className="btn btn-primary"
-            disabled={dueWords.length + plannedNew === 0}
-            onClick={onStartDailyLoop}
-          >
-            <Play size={16} />
-            開始今日閉環學習
-          </button>
+          {!isDailyGoalDone ? (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={onStartDailyLoop}
+            >
+              <Play size={16} />
+              開始今日閉環學習
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={newWords.length === 0}
+              onClick={onStartExtraLoop}
+            >
+              <Play size={16} />
+              額外加練 5 個新字
+            </button>
+          )}
 
           <button
             type="button"
@@ -142,4 +192,3 @@ export default function Dashboard({
     </div>
   );
 }
-

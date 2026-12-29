@@ -26,6 +26,7 @@ import { getAllVocab, loadVocab7000 } from './services/vocabService';
 import {
   calculateNextSRS,
   buildStudyQueue,
+  getRemainingDailyNewCount,
   updateDailyStats,
   formatDateISO,
 } from './services/srsService';
@@ -41,6 +42,7 @@ export default function App() {
   const [syncMode, setSyncMode] = useState('local');
   const [userState, setUserState] = useState(() => structuredClone(DEFAULT_USER_STATE));
   const [studyQueue, setStudyQueue] = useState([]);
+  const [resumeSessionData, setResumeSessionData] = useState(null);
   const [vocab7000, setVocab7000] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
   const [authError, setAuthError] = useState('');
@@ -110,16 +112,48 @@ export default function App() {
   };
 
   const handleStartDailyLoop = (category = 'all') => {
+    const todayStr = formatDateISO();
     const targetVocab =
       category === 'all'
         ? allVocab
         : allVocab.filter((w) => (w.category || 'custom') === category);
+    const remaining =
+      category === 'all'
+        ? getRemainingDailyNewCount(
+            userState.stats,
+            userState.settings.dailyNewLimit || 5,
+            todayStr
+          )
+        : userState.settings.dailyNewLimit || 5;
     const q = buildStudyQueue(targetVocab, userState.vocabProgress, {
-      newLimit: userState.settings.dailyNewLimit || 5,
+      newLimit: remaining,
+      mode: 'daily',
+      todayStr,
+    });
+    setResumeSessionData(null);
+    setStudyQueue(q);
+    setTab('study');
+  };
+
+  const handleStartExtraLoop = () => {
+    const q = buildStudyQueue(allVocab, userState.vocabProgress, {
+      newLimit: 5,
       mode: 'daily',
       todayStr: formatDateISO(),
     });
+    setResumeSessionData(null);
     setStudyQueue(q);
+    setTab('study');
+  };
+
+  const handleResumeSession = () => {
+    const session = userState.activeSession;
+    if (!session || !Array.isArray(session.queueIds)) return;
+    const byId = new Map(allVocab.map((w) => [w.id, w]));
+    const restoredQueue = session.queueIds.map((id) => byId.get(id)).filter(Boolean);
+    if (restoredQueue.length === 0) return;
+    setResumeSessionData(session);
+    setStudyQueue(restoredQueue);
     setTab('study');
   };
 
@@ -128,18 +162,21 @@ export default function App() {
       (w) => w.level === level && (unit === null || w.unit === unit)
     );
     const q = buildStudyQueue(targetVocab, userState.vocabProgress, {
-      newLimit: userState.settings.dailyNewLimit || 5,
+      newLimit: unit ? 25 : userState.settings.dailyNewLimit || 5,
       mode: 'daily',
       todayStr: formatDateISO(),
     });
+    setResumeSessionData(null);
     setStudyQueue(q);
     setTab('study');
   };
+
   const handleStartReviewOnly = () => {
     const q = buildStudyQueue(allVocab, userState.vocabProgress, {
       mode: 'review-only',
       todayStr: formatDateISO(),
     });
+    setResumeSessionData(null);
     setStudyQueue(q);
     setTab('study');
   };
@@ -267,6 +304,8 @@ export default function App() {
             userState={userState}
             onChangeDailyLimit={handleChangeDailyLimit}
             onStartDailyLoop={() => handleStartDailyLoop('all')}
+            onStartExtraLoop={handleStartExtraLoop}
+            onResumeSession={handleResumeSession}
             onStartReviewOnly={handleStartReviewOnly}
           />
         )}
@@ -276,6 +315,23 @@ export default function App() {
             queue={studyQueue}
             vocabProgress={userState.vocabProgress}
             geminiApiKey={geminiKey}
+            initialSession={resumeSessionData}
+            onSessionChange={(sessionPayload) => {
+              persistState((prev) => ({
+                ...prev,
+                activeSession: {
+                  ...sessionPayload,
+                  date: formatDateISO(),
+                },
+              }));
+            }}
+            onSessionComplete={() => {
+              setResumeSessionData(null);
+              persistState((prev) => ({
+                ...prev,
+                activeSession: null,
+              }));
+            }}
             onRecordRecall={handleRecordRecall}
             onRecordSpoken={handleRecordSpoken}
             onExit={() => setTab('dashboard')}

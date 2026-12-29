@@ -20,6 +20,7 @@ export const DEFAULT_USER_STATE = {
     dailyNewLimit: 5,
     geminiApiKey: '',
   },
+  activeSession: null,
 };
 
 function getLocalKey(uid) {
@@ -36,6 +37,7 @@ export function loadLocalState(uid) {
       customWords: Array.isArray(parsed.customWords) ? parsed.customWords : [],
       stats: { ...DEFAULT_USER_STATE.stats, ...(parsed.stats || {}) },
       settings: { ...DEFAULT_USER_STATE.settings, ...(parsed.settings || {}) },
+      activeSession: parsed.activeSession || null,
     };
   } catch {
     return structuredClone(DEFAULT_USER_STATE);
@@ -69,6 +71,7 @@ export async function loadUserState(user) {
         customWords: Array.isArray(data.customWords) ? data.customWords : [],
         stats: { ...DEFAULT_USER_STATE.stats, ...(data.stats || {}) },
         settings: { ...DEFAULT_USER_STATE.settings, ...(data.settings || {}) },
+        activeSession: data.activeSession || null,
       },
       mode: 'cloud',
     };

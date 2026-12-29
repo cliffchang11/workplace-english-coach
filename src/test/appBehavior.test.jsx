@@ -121,6 +121,10 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
       fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
     }
 
+    // 設定了 Gemini Key 會先進入微閱讀階段，點略過進入口說練習
+    expect(screen.getByText('語境加值：本輪單字微閱讀')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /略過，直接進入口說練習/i }));
+
     fireEvent.click(screen.getByRole('button', { name: /我已跟讀暖身完成/i }));
     const textarea = screen.getByLabelText(/辨識結果 \/ 口說句子/);
     fireEvent.change(textarea, {
@@ -136,6 +140,29 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
       String(url).includes('generativelanguage.googleapis.com')
     );
     expect(geminiCalls).toHaveLength(1);
+  });
+
+  it('模擬今日進度扣減與中斷後接續上次未完成進度', () => {
+    render(<App />);
+
+    fireEvent.click(screen.getByRole('button', { name: '3 字' }));
+    fireEvent.click(screen.getByRole('button', { name: /開始今日閉環學習/i }));
+
+    // 學完 2 個字後中斷離開
+    for (let i = 0; i < 2; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: /顯示答案與搭配詞/i }));
+      fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
+    }
+    fireEvent.click(screen.getByRole('button', { name: /結束本次練習/i }));
+
+    // 儀表板應顯示今日已學 2 / 3 字，剩餘 1 個新字，且出現「繼續上次未完成進度」按鈕
+    expect(screen.getByText(/2 \/ 3 字/)).toBeInTheDocument();
+    expect(screen.getByText(/還差 1 個新字達標/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /繼續上次未完成進度/i })).toBeInTheDocument();
+
+    // 點擊繼續應回到第 3 題
+    fireEvent.click(screen.getByRole('button', { name: /繼續上次未完成進度/i }));
+    expect(screen.getByText(/階段 1\/2：主動回憶 \(3 \/ 3\)/)).toBeInTheDocument();
   });
 });
 

@@ -89,6 +89,15 @@ export function getNewWords(allVocab, vocabProgress = {}) {
   return allVocab.filter((word) => !vocabProgress[word.id]);
 }
 
+export function getRemainingDailyNewCount(
+  stats = {},
+  dailyLimit = 5,
+  todayStr = formatDateISO()
+) {
+  const learnedToday = stats.todayDate === todayStr ? stats.todayNewCount || 0 : 0;
+  return Math.max(0, dailyLimit - learnedToday);
+}
+
 export function buildStudyQueue(
   allVocab,
   vocabProgress = {},

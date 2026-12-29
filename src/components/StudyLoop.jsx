@@ -22,6 +22,7 @@ import {
 import {
   requestGeminiSpeakingFeedback,
   requestGeminiWordEnrichment,
+  requestGeminiMicroStory,
 } from '../services/geminiService';
 
 function escapeRegExp(str) {
@@ -72,18 +73,56 @@ function HighlightedExample({ example, word }) {
   );
 }
 
+function HighlightedStory({ text, words }) {
+  if (!text || !words?.length) return <span>{text}</span>;
+  const candidates = Array.from(
+    new Set(
+      words
+        .flatMap((w) => [w.term, ...(w.keywords || [])])
+        .filter(Boolean)
+    )
+  ).sort((a, b) => b.length - a.length);
+
+  if (candidates.length === 0) return <span>{text}</span>;
+  const pattern = new RegExp(
+    `(\\b(?:${candidates.map(escapeRegExp).join('|')})\\b)`,
+    'gi'
+  );
+  const parts = text.split(pattern);
+
+  return (
+    <span>
+      {parts.map((part, idx) => {
+        const isMatch = candidates.some(
+          (kw) => kw.toLowerCase() === part.toLowerCase()
+        );
+        return isMatch ? (
+          <mark key={idx} className="highlight-term">
+            {part}
+          </mark>
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        );
+      })}
+    </span>
+  );
+}
+
 export default function StudyLoop({
   queue,
   vocabProgress,
   geminiApiKey,
+  initialSession,
+  onSessionChange,
+  onSessionComplete,
   onRecordRecall,
   onRecordSpoken,
   onExit,
 }) {
-  const [phase, setPhase] = useState('recall'); // 'recall' | 'speaking-warmup' | 'speaking-prompt' | 'completed'
-  const [index, setIndex] = useState(0);
-  const [revealedMap, setRevealedMap] = useState({});
-  const [ratedMap, setRatedMap] = useState({});
+  const [phase, setPhase] = useState(initialSession?.phase || 'recall'); // 'recall' | 'micro-reading' | 'speaking-warmup' | 'speaking-prompt' | 'completed'
+  const [index, setIndex] = useState(initialSession?.index || 0);
+  const [revealedMap, setRevealedMap] = useState(initialSession?.revealedMap || {});
+  const [ratedMap, setRatedMap] = useState(initialSession?.ratedMap || {});
 
   const [transcript, setTranscript] = useState('');
   const [isListening, setIsListening] = useState(false);
@@ -92,9 +131,12 @@ export default function StudyLoop({
   const [aiFeedback, setAiFeedback] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
-  const [spokenDoneMap, setSpokenDoneMap] = useState({});
+  const [spokenDoneMap, setSpokenDoneMap] = useState(initialSession?.spokenDoneMap || {});
   const [enrichedMap, setEnrichedMap] = useState({});
   const [enrichLoading, setEnrichLoading] = useState(false);
+  const [microStory, setMicroStory] = useState(null);
+  const [storyLoading, setStoryLoading] = useState(false);
+  const [storyError, setStoryError] = useState('');
 
   const recognitionRef = useRef(null);
 
@@ -161,11 +203,24 @@ export default function StudyLoop({
         setIndex(index + 1);
       } else {
         setIndex(0);
-        setPhase('speaking-warmup');
+        setPhase(geminiApiKey ? 'micro-reading' : 'speaking-warmup');
       }
     },
-    [currentWord, vocabProgress, onRecordRecall, ratedMap, index, queue]
+    [currentWord, vocabProgress, onRecordRecall, ratedMap, index, queue, geminiApiKey]
   );
+
+  useEffect(() => {
+    if (!queue || queue.length === 0) return;
+    if (phase === 'completed') return;
+    onSessionChange?.({
+      queueIds: queue.map((w) => w.id),
+      phase,
+      index,
+      revealedMap,
+      ratedMap,
+      spokenDoneMap,
+    });
+  }, [queue, phase, index, revealedMap, ratedMap, spokenDoneMap]);
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -265,6 +320,24 @@ export default function StudyLoop({
       setPhase('speaking-warmup');
     } else {
       setPhase('completed');
+      onSessionComplete?.();
+    }
+  };
+
+  const handleGenerateMicroStory = async () => {
+    if (!geminiApiKey || !queue?.length) return;
+    setStoryLoading(true);
+    setStoryError('');
+    try {
+      const story = await requestGeminiMicroStory({
+        apiKey: geminiApiKey,
+        words: queue,
+      });
+      setMicroStory(story);
+    } catch (err) {
+      setStoryError(err.message);
+    } finally {
+      setStoryLoading(false);
     }
   };
 
@@ -333,6 +406,76 @@ export default function StudyLoop({
       <div className="progress-track" aria-label="整體學習進度">
         <div className="progress-fill" style={{ width: `${progressPct}%` }} />
       </div>
+
+      {phase === 'micro-reading' && (
+        <div className="card study-card">
+          <span className="badge">語境加值：本輪單字微閱讀</span>
+          <h2 style={{ margin: '0.6rem 0 0.3rem' }}>
+            把剛才的 {queue.length} 個單字放進同一篇短文裡複習
+          </h2>
+          <p style={{ color: 'var(--text-muted)', marginTop: 0 }}>
+            在真實短文中再看一次並聽一次發音，能大幅提升語感與長期記憶。
+          </p>
+
+          {!microStory ? (
+            <div className="row-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={storyLoading}
+                onClick={handleGenerateMicroStory}
+              >
+                <Sparkles size={16} />
+                {storyLoading ? '正在生成本輪專屬短文...' : '生成本輪單字微閱讀短文'}
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => setPhase('speaking-warmup')}
+              >
+                略過，直接進入口說練習
+                <ArrowRight size={16} />
+              </button>
+            </div>
+          ) : (
+            <div>
+              <div className="example-box">
+                <div className="row-between" style={{ marginBottom: 6 }}>
+                  <strong style={{ fontSize: '1.08rem' }}>{microStory.title}</strong>
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => speakEnglish(microStory.story, { rate: 0.92 })}
+                  >
+                    <Volume2 size={15} />
+                    朗讀整篇短文
+                  </button>
+                </div>
+                <p style={{ margin: '0.4rem 0', fontSize: '1.03rem', lineHeight: 1.7 }}>
+                  <HighlightedStory text={microStory.story} words={queue} />
+                </p>
+                {microStory.translation && (
+                  <p style={{ margin: '0.5rem 0 0', color: 'var(--text-muted)', fontSize: '0.92rem' }}>
+                    {microStory.translation}
+                  </p>
+                )}
+              </div>
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => setPhase('speaking-warmup')}
+                >
+                  讀完了，進入階段 2：職場口說閉環
+                  <ArrowRight size={16} />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {storyError && <div className="alert danger">{storyError}</div>}
+        </div>
+      )}
 
       {phase === 'recall' && (
         <div className="card study-card">
