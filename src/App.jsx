@@ -117,16 +117,8 @@ export default function App() {
       category === 'all'
         ? allVocab
         : allVocab.filter((w) => (w.category || 'custom') === category);
-    const remaining =
-      category === 'all'
-        ? getRemainingDailyNewCount(
-            userState.stats,
-            userState.settings.dailyNewLimit || 5,
-            todayStr
-          )
-        : userState.settings.dailyNewLimit || 5;
     const q = buildStudyQueue(targetVocab, userState.vocabProgress, {
-      newLimit: remaining,
+      newLimit: userState.settings.dailyNewLimit || 5,
       mode: 'daily',
       todayStr,
     });

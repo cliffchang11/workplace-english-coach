@@ -30,7 +30,7 @@ export default function Dashboard({
 
   const dailyLimit = settings.dailyNewLimit || 5;
   const remainingNew = getRemainingDailyNewCount(stats, dailyLimit, todayStr);
-  const plannedNew = Math.min(remainingNew, newWords.length);
+  const plannedNew = Math.min(dailyLimit, newWords.length);
 
   const hasValidResume =
     activeSession &&
@@ -38,8 +38,6 @@ export default function Dashboard({
     Array.isArray(activeSession.queueIds) &&
     activeSession.queueIds.length > 0 &&
     activeSession.phase !== 'completed';
-
-  const isDailyGoalDone = remainingNew === 0 && dueWords.length === 0;
 
   return (
     <div>
@@ -112,40 +110,22 @@ export default function Dashboard({
         )}
 
         <div className="alert info" style={{ marginTop: '1rem' }}>
-          {isDailyGoalDone ? (
-            <span>
-              今日目標已全部完成！你可以複習已學過的單字，或選擇額外加練新單字。
-            </span>
-          ) : (
-            <span>
-              本次預計練習：<strong>{dueWords.length}</strong> 個到期複習字 ＋{' '}
-              <strong>{plannedNew}</strong> 個今日剩餘新單字（共{' '}
-              <strong>{dueWords.length + plannedNew}</strong> 個單字進入學完即說閉環）。
-            </span>
-          )}
+          本次預計練習（每輪以 <strong>{dailyLimit}</strong> 個新字為單位）：
+          <strong>{dueWords.length}</strong> 個到期複習字 ＋{' '}
+          <strong>{plannedNew}</strong> 個新單字（共{' '}
+          <strong>{dueWords.length + plannedNew}</strong> 個單字進入學完即說閉環）。
         </div>
 
         <div className="row-actions">
-          {!isDailyGoalDone ? (
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={onStartDailyLoop}
-            >
-              <Play size={16} />
-              開始今日閉環學習
-            </button>
-          ) : (
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={newWords.length === 0}
-              onClick={onStartExtraLoop}
-            >
-              <Play size={16} />
-              額外加練 5 個新字
-            </button>
-          )}
+          <button
+            type="button"
+            className="btn btn-primary"
+            disabled={dueWords.length + plannedNew === 0}
+            onClick={onStartDailyLoop}
+          >
+            <Play size={16} />
+            開始本輪閉環學習（{dueWords.length + plannedNew} 字）
+          </button>
 
           <button
             type="button"

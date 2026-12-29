@@ -199,8 +199,25 @@ export default function StudyLoop({
       const nextRated = { ...ratedMap, [currentWord.id]: rating };
       setRatedMap(nextRated);
 
-      if (index + 1 < queue.length) {
-        setIndex(index + 1);
+      // 優先往後找尚未評分的單字，若後面都評過再從頭找前面跳過的未評分單字
+      let nextUnratedIdx = -1;
+      for (let i = index + 1; i < queue.length; i += 1) {
+        if (!nextRated[queue[i].id]) {
+          nextUnratedIdx = i;
+          break;
+        }
+      }
+      if (nextUnratedIdx === -1) {
+        for (let i = 0; i < index; i += 1) {
+          if (!nextRated[queue[i].id]) {
+            nextUnratedIdx = i;
+            break;
+          }
+        }
+      }
+
+      if (nextUnratedIdx !== -1) {
+        setIndex(nextUnratedIdx);
       } else {
         setIndex(0);
         setPhase(geminiApiKey ? 'micro-reading' : 'speaking-warmup');

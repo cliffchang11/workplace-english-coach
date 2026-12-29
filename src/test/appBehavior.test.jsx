@@ -17,10 +17,10 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     fireEvent.click(screen.getByRole('button', { name: '3 字' }));
 
     // 2. 進入學習閉環
-    fireEvent.click(screen.getByRole('button', { name: /開始今日閉環學習/i }));
+    fireEvent.click(screen.getByRole('button', { name: /開始本輪閉環學習/i }));
     expect(screen.getByText(/階段 1\/2：主動回憶 \(1 \/ 3\)/)).toBeInTheDocument();
 
-    // 驗證單字可左右切換與點擊進度點跳轉
+    // 驗證單字可左右切換與「未評分題目不會因先評後面而消失」
     const term1 = screen.getByRole('heading', { level: 2 }).textContent;
     fireEvent.click(screen.getByRole('button', { name: /下一個/i }));
     expect(screen.getByText(/階段 1\/2：主動回憶 \(2 \/ 3\)/)).toBeInTheDocument();
@@ -29,8 +29,15 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     fireEvent.click(screen.getByRole('button', { name: /上一個/i }));
     expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(term1);
 
-    // 3. 完成 3 個單字的主動回憶
-    for (let i = 0; i < 3; i += 1) {
+    // 故意跳到第 3 題先評分，系統應自動帶回未評分的第 1 題，而不是直接結束回憶階段
+    fireEvent.click(screen.getByRole('button', { name: /跳至第 3 個單字/i }));
+    expect(screen.getByText(/階段 1\/2：主動回憶 \(3 \/ 3\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /顯示答案與搭配詞/i }));
+    fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
+    expect(screen.getByText(/階段 1\/2：主動回憶 \(1 \/ 3\)/)).toBeInTheDocument();
+
+    // 完成剩下 2 個單字的主動回憶
+    for (let i = 0; i < 2; i += 1) {
       fireEvent.click(screen.getByRole('button', { name: /顯示答案與搭配詞/i }));
       fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
     }
@@ -114,7 +121,7 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     // 3. 回到儀表板並開始練習，驗證填入 Key 後口說通過會觸發 Gemini AI 批改
     fireEvent.click(screen.getByRole('button', { name: /學習儀表板/i }));
     fireEvent.click(screen.getByRole('button', { name: '3 字' }));
-    fireEvent.click(screen.getByRole('button', { name: /開始今日閉環學習/i }));
+    fireEvent.click(screen.getByRole('button', { name: /開始本輪閉環學習/i }));
 
     for (let i = 0; i < 3; i += 1) {
       fireEvent.click(screen.getByRole('button', { name: /顯示答案與搭配詞/i }));
@@ -146,7 +153,7 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     render(<App />);
 
     fireEvent.click(screen.getByRole('button', { name: '3 字' }));
-    fireEvent.click(screen.getByRole('button', { name: /開始今日閉環學習/i }));
+    fireEvent.click(screen.getByRole('button', { name: /開始本輪閉環學習/i }));
 
     // 學完 2 個字後中斷離開
     for (let i = 0; i < 2; i += 1) {
@@ -155,9 +162,10 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     }
     fireEvent.click(screen.getByRole('button', { name: /結束本次練習/i }));
 
-    // 儀表板應顯示今日已學 2 / 3 字，剩餘 1 個新字，且出現「繼續上次未完成進度」按鈕
+    // 儀表板應顯示今日已學 2 / 3 字，且開新一輪仍以完整 3 字為單位，同時出現「繼續上次未完成進度」按鈕
     expect(screen.getByText(/2 \/ 3 字/)).toBeInTheDocument();
     expect(screen.getByText(/還差 1 個新字達標/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /開始本輪閉環學習（3 字）/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /繼續上次未完成進度/i })).toBeInTheDocument();
 
     // 點擊繼續應回到第 3 題
