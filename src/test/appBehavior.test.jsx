@@ -20,6 +20,15 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     fireEvent.click(screen.getByRole('button', { name: /開始今日閉環學習/i }));
     expect(screen.getByText(/階段 1\/2：主動回憶 \(1 \/ 3\)/)).toBeInTheDocument();
 
+    // 驗證單字可左右切換與點擊進度點跳轉
+    const term1 = screen.getByRole('heading', { level: 2 }).textContent;
+    fireEvent.click(screen.getByRole('button', { name: /下一個/i }));
+    expect(screen.getByText(/階段 1\/2：主動回憶 \(2 \/ 3\)/)).toBeInTheDocument();
+    const term2 = screen.getByRole('heading', { level: 2 }).textContent;
+    expect(term2).not.toBe(term1);
+    fireEvent.click(screen.getByRole('button', { name: /上一個/i }));
+    expect(screen.getByRole('heading', { level: 2 }).textContent).toBe(term1);
+
     // 3. 完成 3 個單字的主動回憶
     for (let i = 0; i < 3; i += 1) {
       fireEvent.click(screen.getByRole('button', { name: /顯示答案與搭配詞/i }));

@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Volume2,
   Eye,
@@ -8,6 +8,10 @@ import {
   Sparkles,
   ArrowRight,
   ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  Check,
+  MessageSquare,
 } from 'lucide-react';
 import {
   speakEnglish,
@@ -16,6 +20,54 @@ import {
   isSpeechRecognitionSupported,
 } from '../services/speechService';
 import { requestGeminiSpeakingFeedback } from '../services/geminiService';
+
+function escapeRegExp(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildClozeSentence(example, word) {
+  if (!example || !word) return example;
+  const candidates = [word.term, ...(word.keywords || [])].filter(Boolean);
+  for (const kw of candidates) {
+    const regex = new RegExp(`\\b${escapeRegExp(kw)}\\b`, 'gi');
+    if (regex.test(example)) {
+      return example.replace(regex, '______');
+    }
+  }
+  return example;
+}
+
+function HighlightedExample({ example, word }) {
+  if (!example || !word) return <span>{example}</span>;
+  const candidates = Array.from(
+    new Set([word.term, ...(word.keywords || [])].filter(Boolean))
+  ).sort((a, b) => b.length - a.length);
+
+  if (candidates.length === 0) return <span>{example}</span>;
+
+  const pattern = new RegExp(
+    `(\\b(?:${candidates.map(escapeRegExp).join('|')})\\b)`,
+    'gi'
+  );
+  const parts = example.split(pattern);
+
+  return (
+    <span>
+      {parts.map((part, idx) => {
+        const isMatch = candidates.some(
+          (kw) => kw.toLowerCase() === part.toLowerCase()
+        );
+        return isMatch ? (
+          <mark key={idx} className="highlight-term">
+            {part}
+          </mark>
+        ) : (
+          <React.Fragment key={idx}>{part}</React.Fragment>
+        );
+      })}
+    </span>
+  );
+}
 
 export default function StudyLoop({
   queue,
@@ -27,7 +79,8 @@ export default function StudyLoop({
 }) {
   const [phase, setPhase] = useState('recall'); // 'recall' | 'speaking-warmup' | 'speaking-prompt' | 'completed'
   const [index, setIndex] = useState(0);
-  const [revealed, setRevealed] = useState(false);
+  const [revealedMap, setRevealedMap] = useState({});
+  const [ratedMap, setRatedMap] = useState({});
 
   const [transcript, setTranscript] = useState('');
   const [isListening, setIsListening] = useState(false);
@@ -36,9 +89,83 @@ export default function StudyLoop({
   const [aiFeedback, setAiFeedback] = useState('');
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
-  const [spokenCount, setSpokenCount] = useState(0);
+  const [spokenDoneMap, setSpokenDoneMap] = useState({});
 
   const recognitionRef = useRef(null);
+
+  const currentWord = queue?.[index];
+  const isRevealed = currentWord ? Boolean(revealedMap[currentWord.id]) : false;
+
+  const resetSpeakingState = useCallback(() => {
+    if (recognitionRef.current) {
+      recognitionRef.current.stop?.();
+      recognitionRef.current = null;
+    }
+    setIsListening(false);
+    setTranscript('');
+    setSpeechError('');
+    setEvalResult(null);
+    setAiFeedback('');
+    setAiError('');
+  }, []);
+
+  const handleGoToIndex = useCallback(
+    (nextIdx) => {
+      if (!queue || nextIdx < 0 || nextIdx >= queue.length) return;
+      if (phase !== 'recall') {
+        resetSpeakingState();
+        setPhase('speaking-warmup');
+      }
+      setIndex(nextIdx);
+    },
+    [queue, phase, resetSpeakingState]
+  );
+
+  const handleRate = useCallback(
+    (rating) => {
+      if (!currentWord) return;
+      const isNew = !vocabProgress[currentWord.id];
+      onRecordRecall(currentWord.id, rating, isNew);
+
+      const nextRated = { ...ratedMap, [currentWord.id]: rating };
+      setRatedMap(nextRated);
+
+      if (index + 1 < queue.length) {
+        setIndex(index + 1);
+      } else {
+        setIndex(0);
+        setPhase('speaking-warmup');
+      }
+    },
+    [currentWord, vocabProgress, onRecordRecall, ratedMap, index, queue]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (e) => {
+      const tag = document.activeElement?.tagName?.toLowerCase();
+      if (tag === 'textarea' || tag === 'input') return;
+
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        handleGoToIndex(index - 1);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        handleGoToIndex(index + 1);
+      } else if (phase === 'recall' && currentWord) {
+        if (e.code === 'Space' && !isRevealed) {
+          e.preventDefault();
+          setRevealedMap((prev) => ({ ...prev, [currentWord.id]: true }));
+        } else if (isRevealed) {
+          if (e.key === '1') handleRate('again');
+          else if (e.key === '2') handleRate('hard');
+          else if (e.key === '3') handleRate('good');
+          else if (e.key === '4') handleRate('easy');
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [phase, index, currentWord, isRevealed, handleGoToIndex, handleRate]);
 
   if (!queue || queue.length === 0) {
     return (
@@ -53,34 +180,6 @@ export default function StudyLoop({
       </div>
     );
   }
-
-  const currentWord = queue[index];
-
-  const handleRate = (rating) => {
-    const isNew = !vocabProgress[currentWord.id];
-    onRecordRecall(currentWord.id, rating, isNew);
-    setRevealed(false);
-
-    if (index + 1 < queue.length) {
-      setIndex(index + 1);
-    } else {
-      setIndex(0);
-      setPhase('speaking-warmup');
-    }
-  };
-
-  const resetSpeakingState = () => {
-    if (recognitionRef.current) {
-      recognitionRef.current.stop?.();
-      recognitionRef.current = null;
-    }
-    setIsListening(false);
-    setTranscript('');
-    setSpeechError('');
-    setEvalResult(null);
-    setAiFeedback('');
-    setAiError('');
-  };
 
   const handleToggleMic = () => {
     if (isListening) {
@@ -108,31 +207,32 @@ export default function StudyLoop({
     const res = evaluateSpokenResponse(transcript, currentWord);
     setEvalResult(res);
 
-    if (res.passed && geminiApiKey) {
-      setAiLoading(true);
-      setAiError('');
-      try {
-        const fb = await requestGeminiSpeakingFeedback({
-          apiKey: geminiApiKey,
-          targetWord: currentWord,
-          userSentence: transcript,
-        });
-        setAiFeedback(fb || '');
-      } catch (err) {
-        setAiError(err.message);
-      } finally {
-        setAiLoading(false);
+    if (res.passed) {
+      if (!spokenDoneMap[currentWord.id]) {
+        onRecordSpoken();
+        setSpokenDoneMap((prev) => ({ ...prev, [currentWord.id]: true }));
+      }
+      if (geminiApiKey) {
+        setAiLoading(true);
+        setAiError('');
+        try {
+          const fb = await requestGeminiSpeakingFeedback({
+            apiKey: geminiApiKey,
+            targetWord: currentWord,
+            userSentence: transcript,
+          });
+          setAiFeedback(fb || '');
+        } catch (err) {
+          setAiError(err.message);
+        } finally {
+          setAiLoading(false);
+        }
       }
     }
   };
 
   const handleNextSpeaking = () => {
-    if (evalResult?.passed) {
-      onRecordSpoken();
-      setSpokenCount((c) => c + 1);
-    }
     resetSpeakingState();
-
     if (index + 1 < queue.length) {
       setIndex(index + 1);
       setPhase('speaking-warmup');
@@ -141,10 +241,20 @@ export default function StudyLoop({
     }
   };
 
+  const totalSteps = queue.length * 2;
+  const completedSteps =
+    phase === 'recall'
+      ? Object.keys(ratedMap).length
+      : phase === 'completed'
+        ? totalSteps
+        : queue.length + index + (phase === 'speaking-prompt' ? 0.5 : 0);
+  const progressPct = Math.min(100, Math.round((completedSteps / totalSteps) * 100));
+
   if (phase === 'completed') {
+    const spokenCount = Object.keys(spokenDoneMap).length;
     return (
-      <div className="card" style={{ textAlign: 'center', padding: '2.2rem 1.5rem' }}>
-        <CheckCircle2 size={48} color="#15803d" />
+      <div className="card study-card" style={{ textAlign: 'center', padding: '2.5rem 1.5rem' }}>
+        <CheckCircle2 size={52} color="#15803d" />
         <h2 style={{ marginBottom: '0.4rem' }}>本輪「單字＋口說」閉環完成！</h2>
         <p style={{ color: 'var(--text-muted)' }}>
           你完成了 <strong>{queue.length}</strong> 個單字的主動回憶，並通過了{' '}
@@ -161,11 +271,31 @@ export default function StudyLoop({
 
   return (
     <div>
-      <div className="row-between" style={{ marginBottom: '0.75rem' }}>
+      <div className="row-between" style={{ marginBottom: '0.6rem' }}>
         <button type="button" className="btn" onClick={onExit}>
           <ArrowLeft size={16} />
           結束本次練習
         </button>
+
+        <div className="dot-nav" aria-label="單字進度導覽">
+          {queue.map((w, i) => {
+            const isDone =
+              phase === 'recall' ? Boolean(ratedMap[w.id]) : Boolean(spokenDoneMap[w.id]);
+            return (
+              <button
+                key={w.id}
+                type="button"
+                className={`dot-btn ${i === index ? 'current' : ''} ${isDone ? 'done' : ''}`}
+                title={`${w.term}`}
+                aria-label={`跳至第 ${i + 1} 個單字 ${w.term}`}
+                onClick={() => handleGoToIndex(i)}
+              >
+                {isDone && i !== index ? <Check size={13} /> : i + 1}
+              </button>
+            );
+          })}
+        </div>
+
         <span className="badge">
           {phase === 'recall'
             ? `階段 1/2：主動回憶 (${index + 1} / ${queue.length})`
@@ -173,90 +303,173 @@ export default function StudyLoop({
         </span>
       </div>
 
+      <div className="progress-track" aria-label="整體學習進度">
+        <div className="progress-fill" style={{ width: `${progressPct}%` }} />
+      </div>
+
       {phase === 'recall' && (
-        <div className="card">
-          <div className="row-between">
-            <span className="badge">
-              {currentWord.source === '7000-L4-6'
-                ? '7000 單精選'
-                : currentWord.source === 'workplace-core'
-                  ? '職場核心'
-                  : '自訂單字'}
-            </span>
-            <button
-              type="button"
-              className="btn"
-              onClick={() => speakEnglish(currentWord.term)}
-            >
-              <Volume2 size={16} />
-              聽發音
-            </button>
-          </div>
-
-          <h2 className="term-title">{currentWord.term}</h2>
-          <div style={{ color: 'var(--text-muted)', marginBottom: '1rem' }}>
-            {currentWord.pos} {currentWord.phonetic}
-          </div>
-
-          {!revealed ? (
+        <div className="card study-card">
+          <div className="term-hero">
             <div>
-              <div className="alert info">
-                先在腦中回想這個單字的<strong>中文意思</strong>與<strong>職場用法</strong> 3 秒鐘，再點擊顯示答案。
+              <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap' }}>
+                <span className="badge">
+                  {currentWord.source === '7000-L4-6'
+                    ? '7000 單精選'
+                    : currentWord.source === 'workplace-core'
+                      ? '職場核心'
+                      : '自訂單字'}
+                </span>
+                {ratedMap[currentWord.id] && (
+                  <span className="badge cloud">本輪已評分</span>
+                )}
               </div>
+              <h2 className="term-title">{currentWord.term}</h2>
+              <div className="term-meta">
+                <span>{currentWord.pos}</span>
+                {currentWord.phonetic && <span>{currentWord.phonetic}</span>}
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => speakEnglish(currentWord.term, { rate: 0.85 })}
+              >
+                <Volume2 size={16} />
+                慢速
+              </button>
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={() => setRevealed(true)}
+                onClick={() => speakEnglish(currentWord.term, { rate: 1.0 })}
               >
-                <Eye size={16} />
-                顯示答案與搭配詞
+                <Volume2 size={16} />
+                聽發音
               </button>
             </div>
-          ) : (
+          </div>
+
+          {!isRevealed ? (
             <div>
-              <div style={{ fontSize: '1.25rem', fontWeight: 700, marginBottom: '0.5rem' }}>
-                {currentWord.meaning}
-              </div>
-
-              {currentWord.collocations?.length > 0 && (
-                <div className="collocation-list">
-                  {currentWord.collocations.map((c, idx) => (
-                    <span key={idx} className="collocation-chip">
-                      {c}
-                    </span>
-                  ))}
+              <div className="cloze-box">
+                <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                  語境線索（先從職場句子回想詞意）：
                 </div>
-              )}
-
-              <div
-                style={{
-                  background: 'var(--surface-muted)',
-                  padding: '0.85rem 1rem',
-                  borderRadius: 8,
-                  marginTop: '0.8rem',
-                }}
-              >
-                <div className="row-between">
-                  <strong>{currentWord.example}</strong>
+                <div style={{ fontWeight: 600, fontSize: '1.05rem' }}>
+                  {buildClozeSentence(currentWord.example, currentWord)}
+                </div>
+              </div>
+              <div className="row-between">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() =>
+                    setRevealedMap((prev) => ({ ...prev, [currentWord.id]: true }))
+                  }
+                >
+                  <Eye size={16} />
+                  顯示答案與搭配詞
+                </button>
+                <div style={{ display: 'flex', gap: '0.45rem' }}>
                   <button
                     type="button"
                     className="btn"
-                    style={{ padding: '0.25rem 0.6rem' }}
+                    disabled={index === 0}
+                    onClick={() => handleGoToIndex(index - 1)}
+                  >
+                    <ChevronLeft size={16} />
+                    上一個
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={index === queue.length - 1}
+                    onClick={() => handleGoToIndex(index + 1)}
+                  >
+                    下一個
+                    <ChevronRight size={16} />
+                  </button>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div>
+              <div className="meaning-banner">{currentWord.meaning}</div>
+
+              {currentWord.collocations?.length > 0 && (
+                <div>
+                  <div style={{ fontSize: '0.82rem', color: 'var(--text-muted)' }}>
+                    高頻搭配詞（點擊直接聽發音）：
+                  </div>
+                  <div className="collocation-list">
+                    {currentWord.collocations.map((c, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="collocation-btn"
+                        onClick={() => speakEnglish(c)}
+                      >
+                        <Volume2 size={13} />
+                        {c}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="example-box">
+                <div className="row-between">
+                  <strong style={{ fontSize: '1.05rem' }}>
+                    <HighlightedExample example={currentWord.example} word={currentWord} />
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '0.3rem 0.65rem' }}
+                    aria-label="播放例句發音"
                     onClick={() => speakEnglish(currentWord.example)}
                   >
-                    <Volume2 size={14} />
+                    <Volume2 size={15} />
                   </button>
                 </div>
                 {currentWord.exampleZh && (
-                  <div style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: 4 }}>
+                  <div style={{ color: 'var(--text-muted)', fontSize: '0.92rem', marginTop: 6 }}>
                     {currentWord.exampleZh}
                   </div>
                 )}
               </div>
 
-              <div style={{ marginTop: '1.2rem' }}>
-                <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: 6 }}>
-                  剛才有想起來嗎？選擇複習排程評分：
+              <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.6rem' }}>
+                <MessageSquare size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
+                口說預告：{currentWord.speakingPrompt}
+              </div>
+
+              <div style={{ marginTop: '1.25rem' }}>
+                <div className="row-between" style={{ marginBottom: 6 }}>
+                  <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                    剛才有想起來嗎？選擇複習排程評分：
+                  </span>
+                  <div style={{ display: 'flex', gap: '0.45rem' }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={index === 0}
+                      onClick={() => handleGoToIndex(index - 1)}
+                    >
+                      <ChevronLeft size={16} />
+                      上一個
+                    </button>
+                    <button
+                      type="button"
+                      className="btn"
+                      disabled={index === queue.length - 1}
+                      onClick={() => handleGoToIndex(index + 1)}
+                    >
+                      下一個
+                      <ChevronRight size={16} />
+                    </button>
+                  </div>
                 </div>
                 <div className="row-actions" style={{ marginTop: 0 }}>
                   <button type="button" className="btn btn-danger" onClick={() => handleRate('again')}>
@@ -275,30 +488,60 @@ export default function StudyLoop({
               </div>
             </div>
           )}
+
+          <div className="shortcut-hint">
+            <span>
+              <span className="kbd">←</span> <span className="kbd">→</span> 切換單字
+            </span>
+            <span>
+              <span className="kbd">Space</span> 顯示答案
+            </span>
+            <span>
+              <span className="kbd">1</span>–<span className="kbd">4</span> 快速評分
+            </span>
+          </div>
         </div>
       )}
 
       {phase === 'speaking-warmup' && (
-        <div className="card">
-          <span className="badge">口說步驟 1/2：跟讀暖身 (Shadowing)</span>
-          <h2 className="term-title" style={{ marginTop: '0.5rem' }}>
+        <div className="card study-card">
+          <div className="row-between">
+            <span className="badge">口說步驟 1/2：跟讀暖身 (Shadowing)</span>
+            <div style={{ display: 'flex', gap: '0.45rem' }}>
+              <button
+                type="button"
+                className="btn"
+                disabled={index === 0}
+                onClick={() => handleGoToIndex(index - 1)}
+              >
+                <ChevronLeft size={16} />
+                上一個
+              </button>
+              <button
+                type="button"
+                className="btn"
+                disabled={index === queue.length - 1}
+                onClick={() => handleGoToIndex(index + 1)}
+              >
+                下一個
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          </div>
+
+          <h2 className="term-title" style={{ marginTop: '0.6rem' }}>
             {currentWord.term}
           </h2>
           <p style={{ color: 'var(--text-muted)' }}>
-            先聽一次標準職場例句並大聲跟著唸出來，建立口腔肌肉記憶。
+            先聽一次標準職場例句並大聲跟著唸 2 次，建立口腔肌肉記憶。
           </p>
 
-          <div
-            style={{
-              background: 'var(--surface-muted)',
-              padding: '1rem',
-              borderRadius: 8,
-              margin: '1rem 0',
-            }}
-          >
-            <div style={{ fontSize: '1.1rem', fontWeight: 600 }}>{currentWord.example}</div>
+          <div className="example-box">
+            <div style={{ fontSize: '1.12rem', fontWeight: 600 }}>
+              <HighlightedExample example={currentWord.example} word={currentWord} />
+            </div>
             {currentWord.exampleZh && (
-              <div style={{ color: 'var(--text-muted)', marginTop: 4 }}>
+              <div style={{ color: 'var(--text-muted)', marginTop: 6 }}>
                 {currentWord.exampleZh}
               </div>
             )}
@@ -313,7 +556,7 @@ export default function StudyLoop({
               </button>
               <button
                 type="button"
-                className="btn"
+                className="btn btn-primary"
                 onClick={() => speakEnglish(currentWord.example, { rate: 1.0 })}
               >
                 <Volume2 size={16} />
@@ -337,21 +580,43 @@ export default function StudyLoop({
       )}
 
       {phase === 'speaking-prompt' && (
-        <div className="card">
-          <span className="badge">口說步驟 2/2：職場情境造句／回答</span>
-          <h2 style={{ margin: '0.6rem 0 0.3rem' }}>
+        <div className="card study-card">
+          <div className="row-between">
+            <span className="badge">口說步驟 2/2：職場情境造句／回答</span>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => {
+                resetSpeakingState();
+                setPhase('speaking-warmup');
+              }}
+            >
+              <ChevronLeft size={16} />
+              回到跟讀暖身
+            </button>
+          </div>
+
+          <h2 style={{ margin: '0.7rem 0 0.3rem' }}>
             請用「{currentWord.term}」開口造句
           </h2>
           <div className="alert info">{currentWord.speakingPrompt}</div>
 
           {currentWord.collocations?.length > 0 && (
             <div style={{ marginBottom: '0.8rem' }}>
-              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>可用搭配詞參考：</span>
+              <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                可用搭配詞參考（點擊可聽發音）：
+              </span>
               <div className="collocation-list">
                 {currentWord.collocations.map((c, idx) => (
-                  <span key={idx} className="collocation-chip">
+                  <button
+                    key={idx}
+                    type="button"
+                    className="collocation-btn"
+                    onClick={() => speakEnglish(c)}
+                  >
+                    <Volume2 size={13} />
                     {c}
-                  </span>
+                  </button>
                 ))}
               </div>
             </div>
@@ -363,8 +628,8 @@ export default function StudyLoop({
               className={`btn ${isListening ? 'btn-danger' : 'btn-primary'}`}
               onClick={handleToggleMic}
             >
-              {isListening ? <MicOff size={16} /> : <Mic size={16} />}
-              {isListening ? '停止錄音辨識' : '開始麥克風口說'}
+              {isListening ? <span className="recording-dot" /> : <Mic size={16} />}
+              {isListening ? '錄音辨識中…點擊停止' : '開始麥克風口說'}
             </button>
             {!isSpeechRecognitionSupported() && (
               <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)', alignSelf: 'center' }}>
@@ -425,4 +690,3 @@ export default function StudyLoop({
     </div>
   );
 }
-
