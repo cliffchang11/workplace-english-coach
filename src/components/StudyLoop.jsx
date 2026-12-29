@@ -218,12 +218,10 @@ export default function StudyLoop({
 
       if (nextUnratedIdx !== -1) {
         setIndex(nextUnratedIdx);
-      } else {
-        setIndex(0);
-        setPhase(geminiApiKey ? 'micro-reading' : 'speaking-warmup');
       }
+      // 所有單字評分完畢後停留在當前卡片，不自動跳轉階段，由使用者主動點擊「進入下一階段」按鈕
     },
-    [currentWord, vocabProgress, onRecordRecall, ratedMap, index, queue, geminiApiKey]
+    [currentWord, vocabProgress, onRecordRecall, ratedMap, index, queue]
   );
 
   useEffect(() => {

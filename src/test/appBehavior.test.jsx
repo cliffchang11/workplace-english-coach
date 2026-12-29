@@ -36,11 +36,12 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
     expect(screen.getByText(/階段 1\/2：主動回憶 \(1 \/ 3\)/)).toBeInTheDocument();
 
-    // 完成剩下 2 個單字的主動回憶
+    // 完成剩下 2 個單字的主動回憶，評分後不應自動跳轉階段，應點擊「進入口說閉環階段」
     for (let i = 0; i < 2; i += 1) {
       fireEvent.click(screen.getByRole('button', { name: /顯示答案與搭配詞/i }));
       fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
     }
+    fireEvent.click(screen.getByRole('button', { name: /進入口說閉環階段/i }));
 
     // 4. 進入階段 2：口說閉環（步驟 1 跟讀暖身 -> 步驟 2 情境造句）
     expect(screen.getByText(/階段 2\/2：職場口說閉環 \(1 \/ 3\)/)).toBeInTheDocument();
@@ -128,7 +129,8 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
       fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
     }
 
-    // 設定了 Gemini Key 會先進入微閱讀階段，點略過進入口說練習
+    // 全部評分完畢後點擊「進入微閱讀階段」，再點略過進入口說練習
+    fireEvent.click(screen.getByRole('button', { name: /進入微閱讀階段/i }));
     expect(screen.getByText('語境加值：本輪單字微閱讀')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /略過，直接進入口說練習/i }));
 
