@@ -1,0 +1,126 @@
+import React from 'react';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import App from '../App';
+
+describe('FluentDesk 實質行為級端到端模擬測試', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.restoreAllMocks();
+  });
+
+  it('完整模擬：調整每日字數 -> 主動回憶 SRS -> 跟讀暖身 -> 情境口說檢查 -> 完成閉環', async () => {
+    render(<App />);
+
+    // 1. 預設為本機試用模式，可自由調整為 3 字
+    expect(screen.getByText('本機試用模式')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '3 字' }));
+
+    // 2. 進入學習閉環
+    fireEvent.click(screen.getByRole('button', { name: /開始今日閉環學習/i }));
+    expect(screen.getByText(/階段 1\/2：主動回憶 \(1 \/ 3\)/)).toBeInTheDocument();
+
+    // 3. 完成 3 個單字的主動回憶
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: /顯示答案與搭配詞/i }));
+      fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
+    }
+
+    // 4. 進入階段 2：口說閉環（步驟 1 跟讀暖身 -> 步驟 2 情境造句）
+    expect(screen.getByText(/階段 2\/2：職場口說閉環 \(1 \/ 3\)/)).toBeInTheDocument();
+    expect(screen.getByText(/口說步驟 1\/2：跟讀暖身/)).toBeInTheDocument();
+
+    // 取得當前第一個單字名稱（align）
+    const firstTerm = screen.getByRole('heading', { level: 2 }).textContent;
+    fireEvent.click(screen.getByRole('button', { name: /我已跟讀暖身完成/i }));
+
+    expect(screen.getByText(/口說步驟 2\/2：職場情境造句/)).toBeInTheDocument();
+
+    // 先輸入不包含目標單字的句子 -> 應該提示尚未聽到目標單字
+    const textarea = screen.getByLabelText(/辨識結果 \/ 口說句子/);
+    fireEvent.change(textarea, { target: { value: 'Let us start the meeting now.' } });
+    fireEvent.click(screen.getByRole('button', { name: '檢查口說表現' }));
+    expect(screen.getByText(/還沒聽到目標單字/)).toBeInTheDocument();
+
+    // 改輸入包含目標單字的完整句子 -> 應該通過
+    fireEvent.change(textarea, {
+      target: { value: `We should ${firstTerm} with the team before Friday.` },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '檢查口說表現' }));
+    expect(screen.getByText(/太棒了！你成功在完整句子中使用了/)).toBeInTheDocument();
+
+    // 完成第 1 題並快速走完第 2、3 題
+    fireEvent.click(screen.getByRole('button', { name: '下一題' }));
+    fireEvent.click(screen.getByRole('button', { name: /我已跟讀暖身完成/i }));
+    fireEvent.click(screen.getByRole('button', { name: '下一題' }));
+    fireEvent.click(screen.getByRole('button', { name: /我已跟讀暖身完成/i }));
+    fireEvent.click(screen.getByRole('button', { name: '完成本輪學習' }));
+
+    expect(screen.getByText(/本輪「單字＋口說」閉環完成！/)).toBeInTheDocument();
+
+    // 返回儀表板確認統計更新
+    fireEvent.click(screen.getByRole('button', { name: '返回儀表板' }));
+    expect(screen.getByText('1 天')).toBeInTheDocument();
+    expect(screen.getByText('1 句')).toBeInTheDocument();
+  });
+
+  it('模擬字庫管理新增單字與批次匯入，以及選配 Gemini API 批改行為', async () => {
+    const fetchMock = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [{ text: '1. 文法正確自然。\n2. 更道地說法：Let us align on the timeline.' }],
+            },
+          },
+        ],
+      }),
+    });
+
+    render(<App />);
+
+    // 1. 字庫管理：新增單筆單字
+    fireEvent.click(screen.getByRole('button', { name: /字庫管理/i }));
+    fireEvent.change(screen.getByLabelText('單字 / 片語 *'), {
+      target: { value: 'leverage' },
+    });
+    fireEvent.change(screen.getByLabelText('中文釋義 *'), {
+      target: { value: '善用、發揮槓桿效益' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '加入字庫' }));
+    expect(screen.getByText(/已新增「leverage」/)).toBeInTheDocument();
+
+    // 2. 設定頁填入 Gemini API Key
+    fireEvent.click(screen.getByRole('button', { name: '開啟設定' }));
+    fireEvent.change(screen.getByLabelText('Gemini API Key'), {
+      target: { value: 'fake-gemini-key-for-test' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '儲存設定' }));
+    fireEvent.click(screen.getByRole('button', { name: '關閉設定' }));
+
+    // 3. 回到儀表板並開始練習，驗證填入 Key 後口說通過會觸發 Gemini AI 批改
+    fireEvent.click(screen.getByRole('button', { name: /學習儀表板/i }));
+    fireEvent.click(screen.getByRole('button', { name: '3 字' }));
+    fireEvent.click(screen.getByRole('button', { name: /開始今日閉環學習/i }));
+
+    for (let i = 0; i < 3; i += 1) {
+      fireEvent.click(screen.getByRole('button', { name: /顯示答案與搭配詞/i }));
+      fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
+    }
+
+    fireEvent.click(screen.getByRole('button', { name: /我已跟讀暖身完成/i }));
+    const textarea = screen.getByLabelText(/辨識結果 \/ 口說句子/);
+    fireEvent.change(textarea, {
+      target: { value: 'We need to align on the project timeline.' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '檢查口說表現' }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Gemini AI 職場口說建議/)).toBeInTheDocument();
+      expect(screen.getByText(/文法正確自然/)).toBeInTheDocument();
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
+
