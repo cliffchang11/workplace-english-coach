@@ -176,7 +176,7 @@ export default function VocabManager({
           <div>
             <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
               <div className="pill-group" role="group" aria-label="7000單分級">
-                {[1, 2, 3, 4, 5, 6, 7].map((lv) => (
+                {[1, 2, 3, 4, 5, 6].map((lv) => (
                   <button
                     key={lv}
                     type="button"
@@ -186,7 +186,7 @@ export default function VocabManager({
                       setUnitFilter('all');
                     }}
                   >
-                    {lv === 7 ? '進階補充' : `Level ${lv}`}
+                    Level {lv}
                   </button>
                 ))}
               </div>
@@ -246,7 +246,7 @@ export default function VocabManager({
           {pagedItems.map((word) => {
             const p = vocabProgress[word.id];
             const tagLabel = word.level
-              ? `${word.level === 7 ? '進階補充' : `Level ${word.level}`} · Unit ${word.unit}`
+              ? `Level ${word.level} · Unit ${word.unit}`
               : VOCAB_CATEGORIES.find((c) => c.id === word.category)?.label || '自訂';
             return (
               <div key={word.id} className="vocab-item">

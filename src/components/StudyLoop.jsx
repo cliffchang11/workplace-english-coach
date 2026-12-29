@@ -341,7 +341,7 @@ export default function StudyLoop({
               <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 <span className="badge">
                   {currentWord.level
-                    ? `7000 單 ${currentWord.level === 7 ? '進階補充' : `Level ${currentWord.level}`} · Unit ${currentWord.unit}`
+                    ? `7000 單 Level ${currentWord.level} · Unit ${currentWord.unit}`
                     : currentWord.source === 'workplace-core'
                       ? '職場核心'
                       : currentWord.source === '7000-L4-6'
