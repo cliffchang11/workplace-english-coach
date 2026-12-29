@@ -89,8 +89,11 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
 
     render(<App />);
 
-    // 1. 字庫管理：新增單筆單字
+    // 1. 字庫管理：切換單元分類篩選並新增單筆單字
     fireEvent.click(screen.getByRole('button', { name: /字庫管理/i }));
+    fireEvent.click(screen.getByRole('button', { name: /會議、簡報與專案管理/i }));
+    expect(screen.getByRole('button', { name: /專攻此單元開始練習/i })).toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText('單字 / 片語 *'), {
       target: { value: 'leverage' },
     });

@@ -4,6 +4,7 @@ export function getAllVocab(customWords = []) {
   const customWithDefaults = (customWords || []).map((w) => ({
     ...w,
     source: w.source || 'custom',
+    category: w.category || 'custom',
     collocations: Array.isArray(w.collocations) ? w.collocations : [],
     keywords:
       Array.isArray(w.keywords) && w.keywords.length > 0
@@ -136,10 +137,11 @@ export function parseBatchImportText(rawText) {
   return { entries, errors };
 }
 
-export function filterVocab(words, { query = '', source = 'all' } = {}) {
+export function filterVocab(words, { query = '', source = 'all', category = 'all' } = {}) {
   const q = query.trim().toLowerCase();
   return words.filter((w) => {
     if (source !== 'all' && w.source !== source) return false;
+    if (category !== 'all' && (w.category || 'custom') !== category) return false;
     if (!q) return true;
     return (
       w.term.toLowerCase().includes(q) ||

@@ -106,8 +106,12 @@ export default function App() {
     }));
   };
 
-  const handleStartDailyLoop = () => {
-    const q = buildStudyQueue(allVocab, userState.vocabProgress, {
+  const handleStartDailyLoop = (category = 'all') => {
+    const targetVocab =
+      category === 'all'
+        ? allVocab
+        : allVocab.filter((w) => (w.category || 'custom') === category);
+    const q = buildStudyQueue(targetVocab, userState.vocabProgress, {
       newLimit: userState.settings.dailyNewLimit || 5,
       mode: 'daily',
       todayStr: formatDateISO(),
@@ -247,7 +251,7 @@ export default function App() {
             allVocab={allVocab}
             userState={userState}
             onChangeDailyLimit={handleChangeDailyLimit}
-            onStartDailyLoop={handleStartDailyLoop}
+            onStartDailyLoop={() => handleStartDailyLoop('all')}
             onStartReviewOnly={handleStartReviewOnly}
           />
         )}
@@ -268,6 +272,7 @@ export default function App() {
             allVocab={allVocab}
             vocabProgress={userState.vocabProgress}
             onAddCustomWords={handleAddCustomWords}
+            onStartCategoryLoop={(catId) => handleStartDailyLoop(catId)}
           />
         )}
       </main>

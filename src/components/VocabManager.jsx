@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Plus, Upload, Volume2, Search } from 'lucide-react';
+import { Plus, Upload, Volume2, Play } from 'lucide-react';
+import { VOCAB_CATEGORIES } from '../data/builtinVocab';
 import {
   createCustomWordEntry,
   parseBatchImportText,
@@ -11,9 +12,11 @@ export default function VocabManager({
   allVocab,
   vocabProgress,
   onAddCustomWords,
+  onStartCategoryLoop,
 }) {
   const [query, setQuery] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
+  const [categoryFilter, setCategoryFilter] = useState('all');
 
   const [term, setTerm] = useState('');
   const [meaning, setMeaning] = useState('');
@@ -24,9 +27,21 @@ export default function VocabManager({
   const [batchText, setBatchText] = useState('');
   const [batchResult, setBatchResult] = useState(null);
 
+  const categoryCounts = useMemo(() => {
+    const counts = { all: allVocab.length };
+    VOCAB_CATEGORIES.forEach((c) => {
+      counts[c.id] = 0;
+    });
+    allVocab.forEach((w) => {
+      const cid = w.category || 'custom';
+      counts[cid] = (counts[cid] || 0) + 1;
+    });
+    return counts;
+  }, [allVocab]);
+
   const filtered = useMemo(
-    () => filterVocab(allVocab, { query, source: sourceFilter }),
-    [allVocab, query, sourceFilter]
+    () => filterVocab(allVocab, { query, source: sourceFilter, category: categoryFilter }),
+    [allVocab, query, sourceFilter, categoryFilter]
   );
 
   const handleAddSingle = (e) => {
@@ -58,7 +73,128 @@ export default function VocabManager({
   return (
     <div>
       <div className="card">
-        <h2 style={{ marginTop: 0 }}>新增自訂單字</h2>
+        <div className="row-between" style={{ marginBottom: '0.6rem' }}>
+          <div>
+            <h2 style={{ margin: 0 }}>職場核心單字單元（Oxford 3000 B2 ＋ 7000 單精選）</h2>
+            <p style={{ margin: '0.25rem 0 0', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+              依真實職場情境分組記憶，避免 A–Z 字母排序造成的字形干擾。
+            </p>
+          </div>
+          {categoryFilter !== 'all' && filtered.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => onStartCategoryLoop?.(categoryFilter)}
+            >
+              <Play size={15} />
+              專攻此單元開始練習
+            </button>
+          )}
+        </div>
+
+        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', marginTop: '0.8rem' }}>
+          <button
+            type="button"
+            className={`pill-btn ${categoryFilter === 'all' ? 'active' : ''}`}
+            style={{ border: '1px solid var(--border)' }}
+            onClick={() => setCategoryFilter('all')}
+          >
+            全部單元 ({categoryCounts.all})
+          </button>
+          {VOCAB_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              type="button"
+              className={`pill-btn ${categoryFilter === cat.id ? 'active' : ''}`}
+              style={{ border: '1px solid var(--border)' }}
+              onClick={() => setCategoryFilter(cat.id)}
+            >
+              {cat.label} ({categoryCounts[cat.id] || 0})
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="card">
+        <div className="row-between" style={{ marginBottom: '0.8rem' }}>
+          <h3 style={{ margin: 0 }}>字庫列表（{filtered.length} / {allVocab.length}）</h3>
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+            <input
+              aria-label="搜尋單字"
+              className="input"
+              style={{ width: 210 }}
+              placeholder="搜尋單字或中文..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            <select
+              aria-label="字庫來源篩選"
+              className="select"
+              style={{ width: 170 }}
+              value={sourceFilter}
+              onChange={(e) => setSourceFilter(e.target.value)}
+            >
+              <option value="all">全部來源</option>
+              <option value="7000-L4-6">7000 單中高級精選</option>
+              <option value="workplace-core">職場高頻片語/詞彙</option>
+              <option value="custom">我的自訂單字</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          {filtered.map((word) => {
+            const p = vocabProgress[word.id];
+            const catLabel =
+              VOCAB_CATEGORIES.find((c) => c.id === word.category)?.label || '自訂';
+            return (
+              <div key={word.id} className="vocab-item">
+                <div className="row-between">
+                  <div>
+                    <strong style={{ fontSize: '1.08rem' }}>{word.term}</strong>{' '}
+                    <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                      {word.pos} {word.phonetic}
+                    </span>{' '}
+                    <span className="badge">{catLabel}</span>{' '}
+                    <span className="badge">
+                      {word.source === '7000-L4-6'
+                        ? '7000單'
+                        : word.source === 'workplace-core'
+                          ? '職場核心'
+                          : '自訂'}
+                    </span>
+                  </div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span className="badge">
+                      {!p
+                        ? '新字'
+                        : p.status === 'mastered'
+                          ? `已掌握 (下次 ${p.dueDate})`
+                          : `學習中 (下次 ${p.dueDate})`}
+                    </span>
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '0.3rem 0.55rem' }}
+                      aria-label={`播放 ${word.term} 發音`}
+                      onClick={() => speakEnglish(word.term)}
+                    >
+                      <Volume2 size={15} />
+                    </button>
+                  </div>
+                </div>
+                <div style={{ marginTop: '0.25rem', fontWeight: 600 }}>{word.meaning}</div>
+                <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                  {word.example}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className="card">
+        <h3 style={{ marginTop: 0 }}>新增自訂單字</h3>
         <form onSubmit={handleAddSingle}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '0.75rem' }}>
             <div>
@@ -142,84 +278,6 @@ export default function VocabManager({
           </button>
         </div>
       </div>
-
-      <div className="card">
-        <div className="row-between" style={{ marginBottom: '0.8rem' }}>
-          <h3 style={{ margin: 0 }}>字庫總覽（{filtered.length} / {allVocab.length}）</h3>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <div style={{ position: 'relative' }}>
-              <input
-                aria-label="搜尋單字"
-                className="input"
-                style={{ width: 210 }}
-                placeholder="搜尋單字或中文..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-            </div>
-            <select
-              aria-label="字庫來源篩選"
-              className="select"
-              style={{ width: 170 }}
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-            >
-              <option value="all">全部來源</option>
-              <option value="7000-L4-6">7000 單中高級精選</option>
-              <option value="workplace-core">職場高頻片語/詞彙</option>
-              <option value="custom">我的自訂單字</option>
-            </select>
-          </div>
-        </div>
-
-        <div>
-          {filtered.map((word) => {
-            const p = vocabProgress[word.id];
-            return (
-              <div key={word.id} className="vocab-item">
-                <div className="row-between">
-                  <div>
-                    <strong style={{ fontSize: '1.05rem' }}>{word.term}</strong>{' '}
-                    <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                      {word.pos} {word.phonetic}
-                    </span>{' '}
-                    <span className="badge">
-                      {word.source === '7000-L4-6'
-                        ? '7000單'
-                        : word.source === 'workplace-core'
-                          ? '職場核心'
-                          : '自訂'}
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <span className="badge">
-                      {!p
-                        ? '新字'
-                        : p.status === 'mastered'
-                          ? `已掌握 (下次 ${p.dueDate})`
-                          : `學習中 (下次 ${p.dueDate})`}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn"
-                      style={{ padding: '0.3rem 0.55rem' }}
-                      aria-label={`播放 ${word.term} 發音`}
-                      onClick={() => speakEnglish(word.term)}
-                    >
-                      <Volume2 size={15} />
-                    </button>
-                  </div>
-                </div>
-                <div style={{ marginTop: '0.25rem' }}>{word.meaning}</div>
-                <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                  {word.example}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
     </div>
   );
 }
-
