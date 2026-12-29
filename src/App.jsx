@@ -44,15 +44,25 @@ export default function App() {
   const [geminiKey, setGeminiKey] = useState(() => getGeminiApiKey());
   const [showSettings, setShowSettings] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [popupBlocked, setPopupBlocked] = useState(false);
 
   const refreshAuthAndData = useCallback(() => {
     setCloudEnabled(isCloudConfigured());
-    return subscribeAuth(async (firebaseUser) => {
-      setUser(firebaseUser);
-      const { state, mode } = await loadUserState(firebaseUser);
-      setUserState(state);
-      setSyncMode(mode);
-    });
+    return subscribeAuth(
+      async (firebaseUser) => {
+        setUser(firebaseUser);
+        if (firebaseUser) {
+          setAuthError('');
+          setPopupBlocked(false);
+        }
+        const { state, mode } = await loadUserState(firebaseUser);
+        setUserState(state);
+        setSyncMode(mode);
+      },
+      (errMsg) => {
+        setAuthError(errMsg);
+      }
+    );
   }, []);
 
   useEffect(() => {
@@ -138,12 +148,20 @@ export default function App() {
     }));
   };
 
-  const handleGoogleLogin = async () => {
+  const handleGoogleLogin = async (useRedirect = false) => {
     setAuthError('');
+    setPopupBlocked(false);
     try {
-      await signInWithGoogle();
+      await signInWithGoogle({ useRedirect });
     } catch (err) {
-      setAuthError(err.message);
+      if (err?.code === 'auth/popup-blocked') {
+        setPopupBlocked(true);
+        setAuthError(
+          '瀏覽器封鎖了 Google 登入彈出視窗！請點擊網址列右側的「封鎖彈出式視窗」圖示並選擇「永遠允許」，再點一次「Google 登入」即可。'
+        );
+      } else {
+        setAuthError(err?.message || 'Google 登入失敗，請稍後再試。');
+      }
     }
   };
 
@@ -191,7 +209,7 @@ export default function App() {
                 {user.displayName || '登出'}
               </button>
             ) : (
-              <button type="button" className="btn btn-primary" onClick={handleGoogleLogin}>
+              <button type="button" className="btn btn-primary" onClick={() => handleGoogleLogin(false)}>
                 <LogIn size={15} />
                 Google 登入
               </button>
@@ -210,7 +228,20 @@ export default function App() {
       </header>
 
       <main className="main-container">
-        {authError && <div className="alert warning">{authError}</div>}
+        {authError && (
+          <div className="alert warning row-between">
+            <span>{authError}</span>
+            {popupBlocked && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => handleGoogleLogin(true)}
+              >
+                改用跳轉登入
+              </button>
+            )}
+          </div>
+        )}
 
         {tab === 'dashboard' && (
           <Dashboard

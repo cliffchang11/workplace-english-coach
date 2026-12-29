@@ -89,22 +89,21 @@ export async function resetFirebaseServices() {
   cachedDb = null;
 }
 
-export async function signInWithGoogle() {
+const REDIRECT_PENDING_KEY = 'fluentdesk_redirect_pending';
+
+export async function signInWithGoogle({ useRedirect = false } = {}) {
   const { auth, enabled } = getFirebaseServices();
   if (!enabled || !auth) {
     throw new Error('尚未設定 Firebase 專案連線資訊，目前處於本機試用模式。');
   }
   const provider = new GoogleAuthProvider();
-  try {
-    const result = await signInWithPopup(auth, provider);
-    return result.user;
-  } catch (err) {
-    if (err?.code === 'auth/popup-blocked') {
-      await signInWithRedirect(auth, provider);
-      return null;
-    }
-    throw err;
+  if (useRedirect) {
+    sessionStorage.setItem(REDIRECT_PENDING_KEY, '1');
+    await signInWithRedirect(auth, provider);
+    return null;
   }
+  const result = await signInWithPopup(auth, provider);
+  return result.user;
 }
 
 export async function signOutUser() {
@@ -114,15 +113,28 @@ export async function signOutUser() {
   }
 }
 
-export function subscribeAuth(callback) {
+export function subscribeAuth(callback, onError) {
   const { auth, enabled } = getFirebaseServices();
   if (!enabled || !auth) {
     callback(null);
     return () => {};
   }
-  getRedirectResult(auth).catch((err) => {
-    console.warn('Redirect sign-in check:', err);
-  });
+
+  getRedirectResult(auth)
+    .then((res) => {
+      const wasPending = sessionStorage.getItem(REDIRECT_PENDING_KEY) === '1';
+      sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+      if (wasPending && !res?.user && !auth.currentUser) {
+        onError?.(
+          '跳轉登入回來後未取得 Google 帳號（常見原因：瀏覽器封鎖了跨網域第三方 Cookie）。請在網址列允許彈出式視窗後，直接點擊右上角「Google 登入」。'
+        );
+      }
+    })
+    .catch((err) => {
+      sessionStorage.removeItem(REDIRECT_PENDING_KEY);
+      onError?.(`Google 跳轉登入失敗：${err?.message || err}`);
+    });
+
   return onAuthStateChanged(auth, callback);
 }
 

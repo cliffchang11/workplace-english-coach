@@ -28,33 +28,49 @@ import {
   saveFirebaseConfig,
   resetFirebaseServices,
   signInWithGoogle,
+  subscribeAuth,
 } from '../services/firebaseClient';
 
-describe('Firebase Google 登入彈窗封鎖降級測試', () => {
+describe('Firebase Google 登入模式與錯誤回饋測試', () => {
   beforeEach(async () => {
     localStorage.clear();
+    sessionStorage.clear();
     mockSignInWithPopup.mockReset();
     mockSignInWithRedirect.mockReset();
+    mockGetRedirectResult.mockReset();
+    mockGetRedirectResult.mockResolvedValue(null);
     await resetFirebaseServices();
     saveFirebaseConfig({ apiKey: 'test-key', projectId: 'test-project' });
   });
 
-  it('當 signInWithPopup 遇到 auth/popup-blocked 時自動改用 signInWithRedirect', async () => {
+  it('預設使用 signInWithPopup，遇到 popup-blocked 時拋出錯誤讓 UI 明確引導', async () => {
     mockSignInWithPopup.mockRejectedValueOnce({ code: 'auth/popup-blocked' });
-    mockSignInWithRedirect.mockResolvedValueOnce(undefined);
-
-    const res = await signInWithGoogle();
-    expect(mockSignInWithPopup).toHaveBeenCalledTimes(1);
-    expect(mockSignInWithRedirect).toHaveBeenCalledTimes(1);
-    expect(res).toBeNull();
-  });
-
-  it('當遭遇其他非彈窗錯誤時正常拋出錯誤', async () => {
-    mockSignInWithPopup.mockRejectedValueOnce({ code: 'auth/network-request-failed' });
 
     await expect(signInWithGoogle()).rejects.toEqual({
-      code: 'auth/network-request-failed',
+      code: 'auth/popup-blocked',
     });
+    expect(mockSignInWithPopup).toHaveBeenCalledTimes(1);
     expect(mockSignInWithRedirect).not.toHaveBeenCalled();
+  });
+
+  it('指定 useRedirect=true 時呼叫 signInWithRedirect 並標記 pending', async () => {
+    mockSignInWithRedirect.mockResolvedValueOnce(undefined);
+
+    await signInWithGoogle({ useRedirect: true });
+    expect(mockSignInWithRedirect).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem('fluentdesk_redirect_pending')).toBe('1');
+  });
+
+  it('跳轉回來若因跨站 Cookie 封鎖導致未取得帳號時，透過 onError 回報清楚訊息', async () => {
+    sessionStorage.setItem('fluentdesk_redirect_pending', '1');
+    mockGetRedirectResult.mockResolvedValueOnce(null);
+
+    const onError = vi.fn();
+    subscribeAuth(vi.fn(), onError);
+
+    await vi.waitFor(() => {
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+    expect(onError.mock.calls[0][0]).toContain('第三方 Cookie');
   });
 });
