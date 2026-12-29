@@ -22,7 +22,7 @@ import {
   getGeminiApiKey,
   saveGeminiApiKey,
 } from './services/storageService';
-import { getAllVocab } from './services/vocabService';
+import { getAllVocab, loadVocab7000 } from './services/vocabService';
 import {
   calculateNextSRS,
   buildStudyQueue,
@@ -41,7 +41,7 @@ export default function App() {
   const [syncMode, setSyncMode] = useState('local');
   const [userState, setUserState] = useState(() => structuredClone(DEFAULT_USER_STATE));
   const [studyQueue, setStudyQueue] = useState([]);
-  const [geminiKey, setGeminiKey] = useState(() => getGeminiApiKey());
+  const [vocab7000, setVocab7000] = useState([]);
   const [showSettings, setShowSettings] = useState(false);
   const [authError, setAuthError] = useState('');
   const [syncError, setSyncError] = useState('');
@@ -71,12 +71,15 @@ export default function App() {
 
   useEffect(() => {
     const unsubscribe = refreshAuthAndData();
+    loadVocab7000().then((list) => setVocab7000(list));
     return () => unsubscribe?.();
   }, [refreshAuthAndData]);
 
+  const geminiKey = getGeminiApiKey(userState);
+
   const allVocab = useMemo(
-    () => getAllVocab(userState.customWords),
-    [userState.customWords]
+    () => getAllVocab(userState.customWords, vocab7000),
+    [userState.customWords, vocab7000]
   );
 
   const persistState = useCallback(
@@ -120,6 +123,18 @@ export default function App() {
     setTab('study');
   };
 
+  const handleStartLevelUnitLoop = (level, unit = null) => {
+    const targetVocab = allVocab.filter(
+      (w) => w.level === level && (unit === null || w.unit === unit)
+    );
+    const q = buildStudyQueue(targetVocab, userState.vocabProgress, {
+      newLimit: userState.settings.dailyNewLimit || 5,
+      mode: 'daily',
+      todayStr: formatDateISO(),
+    });
+    setStudyQueue(q);
+    setTab('study');
+  };
   const handleStartReviewOnly = () => {
     const q = buildStudyQueue(allVocab, userState.vocabProgress, {
       mode: 'review-only',
@@ -273,6 +288,7 @@ export default function App() {
             vocabProgress={userState.vocabProgress}
             onAddCustomWords={handleAddCustomWords}
             onStartCategoryLoop={(catId) => handleStartDailyLoop(catId)}
+            onStartLevelUnitLoop={handleStartLevelUnitLoop}
           />
         )}
       </main>
@@ -281,8 +297,11 @@ export default function App() {
         <SettingsModal
           geminiKey={geminiKey}
           onSaveGeminiKey={(k) => {
-            saveGeminiApiKey(k);
-            setGeminiKey(k);
+            const clean = saveGeminiApiKey(k);
+            persistState((prev) => ({
+              ...prev,
+              settings: { ...prev.settings, geminiApiKey: clean },
+            }));
           }}
           onClose={() => setShowSettings(false)}
         />

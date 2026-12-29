@@ -1,5 +1,5 @@
-import React, { useState, useMemo } from 'react';
-import { Plus, Upload, Volume2, Play } from 'lucide-react';
+import React, { useState, useMemo, useEffect } from 'react';
+import { Plus, Upload, Volume2, Play, ChevronLeft, ChevronRight } from 'lucide-react';
 import { VOCAB_CATEGORIES } from '../data/builtinVocab';
 import {
   createCustomWordEntry,
@@ -8,15 +8,21 @@ import {
 } from '../services/vocabService';
 import { speakEnglish } from '../services/speechService';
 
+const PAGE_SIZE = 50;
+
 export default function VocabManager({
   allVocab,
   vocabProgress,
   onAddCustomWords,
   onStartCategoryLoop,
+  onStartLevelUnitLoop,
 }) {
   const [query, setQuery] = useState('');
-  const [sourceFilter, setSourceFilter] = useState('all');
+  const [libraryMode, setLibraryMode] = useState('workplace'); // 'workplace' | '7000'
   const [categoryFilter, setCategoryFilter] = useState('all');
+  const [levelFilter, setLevelFilter] = useState('4');
+  const [unitFilter, setUnitFilter] = useState('all');
+  const [page, setPage] = useState(1);
 
   const [term, setTerm] = useState('');
   const [meaning, setMeaning] = useState('');
@@ -28,21 +34,48 @@ export default function VocabManager({
   const [batchResult, setBatchResult] = useState(null);
 
   const categoryCounts = useMemo(() => {
-    const counts = { all: allVocab.length };
+    const counts = {};
     VOCAB_CATEGORIES.forEach((c) => {
       counts[c.id] = 0;
     });
     allVocab.forEach((w) => {
       const cid = w.category || 'custom';
-      counts[cid] = (counts[cid] || 0) + 1;
+      if (counts[cid] !== undefined) counts[cid] += 1;
     });
     return counts;
   }, [allVocab]);
 
-  const filtered = useMemo(
-    () => filterVocab(allVocab, { query, source: sourceFilter, category: categoryFilter }),
-    [allVocab, query, sourceFilter, categoryFilter]
-  );
+  const availableUnits = useMemo(() => {
+    const lv = Number(levelFilter);
+    const units = new Set();
+    allVocab.forEach((w) => {
+      if (w.level === lv && w.unit) units.add(w.unit);
+    });
+    return Array.from(units).sort((a, b) => a - b);
+  }, [allVocab, levelFilter]);
+
+  const filtered = useMemo(() => {
+    if (libraryMode === 'workplace') {
+      const workplaceOnly = allVocab.filter((w) => !w.level);
+      return filterVocab(workplaceOnly, { query, category: categoryFilter });
+    }
+    const levelOnly = allVocab.filter((w) => Boolean(w.level));
+    return filterVocab(levelOnly, {
+      query,
+      level: levelFilter,
+      unit: unitFilter,
+    });
+  }, [allVocab, libraryMode, query, categoryFilter, levelFilter, unitFilter]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [libraryMode, query, categoryFilter, levelFilter, unitFilter]);
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const pagedItems = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filtered.slice(start, start + PAGE_SIZE);
+  }, [filtered, page]);
 
   const handleAddSingle = (e) => {
     e.preventDefault();
@@ -70,83 +103,151 @@ export default function VocabManager({
     });
   };
 
+  const total7000Count = useMemo(
+    () => allVocab.filter((w) => Boolean(w.level)).length,
+    [allVocab]
+  );
+
   return (
     <div>
       <div className="card">
-        <div className="row-between" style={{ marginBottom: '0.6rem' }}>
+        <div className="row-between" style={{ marginBottom: '0.8rem' }}>
           <div>
-            <h2 style={{ margin: 0 }}>職場核心單字單元（Oxford 3000 B2 ＋ 7000 單精選）</h2>
+            <h2 style={{ margin: 0 }}>字庫與學習單元管理（共 {allVocab.length} 字）</h2>
             <p style={{ margin: '0.25rem 0 0', color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-              依真實職場情境分組記憶，避免 A–Z 字母排序造成的字形干擾。
+              已收錄職場 6 大情境精選，與打散字母順序、每 25 字切分單元的台灣 7000 單分級字庫。
             </p>
           </div>
-          {categoryFilter !== 'all' && filtered.length > 0 && (
+          <div className="pill-group" role="tablist" aria-label="字庫模式切換">
             <button
               type="button"
-              className="btn btn-primary"
-              onClick={() => onStartCategoryLoop?.(categoryFilter)}
+              className={`pill-btn ${libraryMode === 'workplace' ? 'active' : ''}`}
+              onClick={() => setLibraryMode('workplace')}
             >
-              <Play size={15} />
-              專攻此單元開始練習
+              職場 6 大單元
             </button>
-          )}
+            <button
+              type="button"
+              className={`pill-btn ${libraryMode === '7000' ? 'active' : ''}`}
+              onClick={() => setLibraryMode('7000')}
+            >
+              7000 單分級挑戰 ({total7000Count})
+            </button>
+          </div>
         </div>
 
-        <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', marginTop: '0.8rem' }}>
-          <button
-            type="button"
-            className={`pill-btn ${categoryFilter === 'all' ? 'active' : ''}`}
-            style={{ border: '1px solid var(--border)' }}
-            onClick={() => setCategoryFilter('all')}
-          >
-            全部單元 ({categoryCounts.all})
-          </button>
-          {VOCAB_CATEGORIES.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              className={`pill-btn ${categoryFilter === cat.id ? 'active' : ''}`}
-              style={{ border: '1px solid var(--border)' }}
-              onClick={() => setCategoryFilter(cat.id)}
-            >
-              {cat.label} ({categoryCounts[cat.id] || 0})
-            </button>
-          ))}
-        </div>
+        {libraryMode === 'workplace' ? (
+          <div>
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className={`pill-btn ${categoryFilter === 'all' ? 'active' : ''}`}
+                style={{ border: '1px solid var(--border)' }}
+                onClick={() => setCategoryFilter('all')}
+              >
+                全部職場單元
+              </button>
+              {VOCAB_CATEGORIES.map((cat) => (
+                <button
+                  key={cat.id}
+                  type="button"
+                  className={`pill-btn ${categoryFilter === cat.id ? 'active' : ''}`}
+                  style={{ border: '1px solid var(--border)' }}
+                  onClick={() => setCategoryFilter(cat.id)}
+                >
+                  {cat.label} ({categoryCounts[cat.id] || 0})
+                </button>
+              ))}
+            </div>
+            {categoryFilter !== 'all' && filtered.length > 0 && (
+              <div className="row-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => onStartCategoryLoop?.(categoryFilter)}
+                >
+                  <Play size={15} />
+                  專攻此單元開始練習
+                </button>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div>
+            <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap', alignItems: 'center' }}>
+              <div className="pill-group" role="group" aria-label="7000單分級">
+                {[1, 2, 3, 4, 5, 6].map((lv) => (
+                  <button
+                    key={lv}
+                    type="button"
+                    className={`pill-btn ${Number(levelFilter) === lv ? 'active' : ''}`}
+                    onClick={() => {
+                      setLevelFilter(String(lv));
+                      setUnitFilter('all');
+                    }}
+                  >
+                    Level {lv}
+                  </button>
+                ))}
+              </div>
+
+              <select
+                aria-label="選擇單元 Unit"
+                className="select"
+                style={{ width: 190 }}
+                value={unitFilter}
+                onChange={(e) => setUnitFilter(e.target.value)}
+              >
+                <option value="all">全部單元（共 {availableUnits.length} 個）</option>
+                {availableUnits.map((u) => (
+                  <option key={u} value={String(u)}>
+                    Unit {u}（25 字）
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={filtered.length === 0}
+                onClick={() =>
+                  onStartLevelUnitLoop?.(
+                    Number(levelFilter),
+                    unitFilter === 'all' ? null : Number(unitFilter)
+                  )
+                }
+              >
+                <Play size={15} />
+                {unitFilter === 'all'
+                  ? `開始學習 Level ${levelFilter}`
+                  : `專攻 Level ${levelFilter} - Unit ${unitFilter}`}
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       <div className="card">
         <div className="row-between" style={{ marginBottom: '0.8rem' }}>
-          <h3 style={{ margin: 0 }}>字庫列表（{filtered.length} / {allVocab.length}）</h3>
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-            <input
-              aria-label="搜尋單字"
-              className="input"
-              style={{ width: 210 }}
-              placeholder="搜尋單字或中文..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            <select
-              aria-label="字庫來源篩選"
-              className="select"
-              style={{ width: 170 }}
-              value={sourceFilter}
-              onChange={(e) => setSourceFilter(e.target.value)}
-            >
-              <option value="all">全部來源</option>
-              <option value="7000-L4-6">7000 單中高級精選</option>
-              <option value="workplace-core">職場高頻片語/詞彙</option>
-              <option value="custom">我的自訂單字</option>
-            </select>
-          </div>
+          <h3 style={{ margin: 0 }}>
+            字庫列表（符合 {filtered.length} 字，第 {page} / {totalPages} 頁）
+          </h3>
+          <input
+            aria-label="搜尋單字"
+            className="input"
+            style={{ width: 220 }}
+            placeholder="搜尋單字或中文..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
         </div>
 
         <div>
-          {filtered.map((word) => {
+          {pagedItems.map((word) => {
             const p = vocabProgress[word.id];
-            const catLabel =
-              VOCAB_CATEGORIES.find((c) => c.id === word.category)?.label || '自訂';
+            const tagLabel = word.level
+              ? `Level ${word.level} · Unit ${word.unit}`
+              : VOCAB_CATEGORIES.find((c) => c.id === word.category)?.label || '自訂';
             return (
               <div key={word.id} className="vocab-item">
                 <div className="row-between">
@@ -155,14 +256,7 @@ export default function VocabManager({
                     <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
                       {word.pos} {word.phonetic}
                     </span>{' '}
-                    <span className="badge">{catLabel}</span>{' '}
-                    <span className="badge">
-                      {word.source === '7000-L4-6'
-                        ? '7000單'
-                        : word.source === 'workplace-core'
-                          ? '職場核心'
-                          : '自訂'}
-                    </span>
+                    <span className="badge">{tagLabel}</span>
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
                     <span className="badge">
@@ -184,13 +278,41 @@ export default function VocabManager({
                   </div>
                 </div>
                 <div style={{ marginTop: '0.25rem', fontWeight: 600 }}>{word.meaning}</div>
-                <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                  {word.example}
-                </div>
+                {word.exampleZh && (
+                  <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+                    {word.example}
+                  </div>
+                )}
               </div>
             );
           })}
         </div>
+
+        {totalPages > 1 && (
+          <div className="row-between" style={{ marginTop: '1rem', paddingTop: '0.8rem', borderTop: '1px solid var(--border)' }}>
+            <button
+              type="button"
+              className="btn"
+              disabled={page <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+            >
+              <ChevronLeft size={15} />
+              上一頁
+            </button>
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+              第 {page} / {totalPages} 頁
+            </span>
+            <button
+              type="button"
+              className="btn"
+              disabled={page >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+            >
+              下一頁
+              <ChevronRight size={15} />
+            </button>
+          </div>
+        )}
       </div>
 
       <div className="card">

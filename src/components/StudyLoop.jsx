@@ -19,7 +19,10 @@ import {
   evaluateSpokenResponse,
   isSpeechRecognitionSupported,
 } from '../services/speechService';
-import { requestGeminiSpeakingFeedback } from '../services/geminiService';
+import {
+  requestGeminiSpeakingFeedback,
+  requestGeminiWordEnrichment,
+} from '../services/geminiService';
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -90,11 +93,35 @@ export default function StudyLoop({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState('');
   const [spokenDoneMap, setSpokenDoneMap] = useState({});
+  const [enrichedMap, setEnrichedMap] = useState({});
+  const [enrichLoading, setEnrichLoading] = useState(false);
 
   const recognitionRef = useRef(null);
 
-  const currentWord = queue?.[index];
+  const rawWord = queue?.[index];
+  const currentWord =
+    rawWord && enrichedMap[rawWord.id]
+      ? { ...rawWord, ...enrichedMap[rawWord.id] }
+      : rawWord;
   const isRevealed = currentWord ? Boolean(revealedMap[currentWord.id]) : false;
+
+  const handleEnrichWord = async () => {
+    if (!currentWord || !geminiApiKey) return;
+    setEnrichLoading(true);
+    try {
+      const enriched = await requestGeminiWordEnrichment({
+        apiKey: geminiApiKey,
+        word: currentWord,
+      });
+      if (enriched) {
+        setEnrichedMap((prev) => ({ ...prev, [currentWord.id]: enriched }));
+      }
+    } catch (err) {
+      setAiError(err.message);
+    } finally {
+      setEnrichLoading(false);
+    }
+  };
 
   const resetSpeakingState = useCallback(() => {
     if (recognitionRef.current) {
@@ -313,11 +340,13 @@ export default function StudyLoop({
             <div>
               <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center', flexWrap: 'wrap' }}>
                 <span className="badge">
-                  {currentWord.source === '7000-L4-6'
-                    ? '7000 單精選'
+                  {currentWord.level
+                    ? `7000 單 Level ${currentWord.level} · Unit ${currentWord.unit}`
                     : currentWord.source === 'workplace-core'
                       ? '職場核心'
-                      : '自訂單字'}
+                      : currentWord.source === '7000-L4-6'
+                        ? '7000 單精選'
+                        : '自訂單字'}
                 </span>
                 {ratedMap[currentWord.id] && (
                   <span className="badge cloud">本輪已評分</span>
@@ -415,6 +444,20 @@ export default function StudyLoop({
                       </button>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {geminiApiKey && currentWord.collocations?.length === 0 && (
+                <div style={{ margin: '0.5rem 0' }}>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={enrichLoading}
+                    onClick={handleEnrichWord}
+                  >
+                    <Sparkles size={15} />
+                    {enrichLoading ? 'AI 生成中...' : 'AI 生成職場例句與搭配詞'}
+                  </button>
                 </div>
               )}
 

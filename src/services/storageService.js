@@ -18,6 +18,7 @@ export const DEFAULT_USER_STATE = {
   },
   settings: {
     dailyNewLimit: 5,
+    geminiApiKey: '',
   },
 };
 
@@ -104,8 +105,8 @@ export async function saveUserState(user, nextState) {
   }
 }
 
-export function getGeminiApiKey() {
-  return localStorage.getItem(GEMINI_KEY_STORAGE) || '';
+export function getGeminiApiKey(userState) {
+  return userState?.settings?.geminiApiKey || localStorage.getItem(GEMINI_KEY_STORAGE) || '';
 }
 
 export function saveGeminiApiKey(key) {
@@ -115,5 +116,6 @@ export function saveGeminiApiKey(key) {
   } else {
     localStorage.setItem(GEMINI_KEY_STORAGE, trimmed);
   }
+  return trimmed;
 }
 

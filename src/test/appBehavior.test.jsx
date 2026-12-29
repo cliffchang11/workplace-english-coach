@@ -132,7 +132,10 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
       expect(screen.getByText(/Gemini AI 職場口說建議/)).toBeInTheDocument();
       expect(screen.getByText(/文法正確自然/)).toBeInTheDocument();
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const geminiCalls = fetchMock.mock.calls.filter(([url]) =>
+      String(url).includes('generativelanguage.googleapis.com')
+    );
+    expect(geminiCalls).toHaveLength(1);
   });
 });
 

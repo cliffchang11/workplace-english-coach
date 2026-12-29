@@ -46,3 +46,35 @@ export async function requestGeminiSpeakingFeedback({
   return text.trim();
 }
 
+export async function requestGeminiWordEnrichment({ apiKey, word }) {
+  const cleanKey = (apiKey || '').trim();
+  if (!cleanKey) return null;
+
+  const prompt = [
+    `請為英文單字「${word.term}」（詞性：${word.pos || '不限'}，中文：${word.meaning}）產生職場學習資料。`,
+    '請只回傳純 JSON（不要加 Markdown 標記），格式如下：',
+    '{"collocations":["搭配詞1","搭配詞2"],"example":"一句自然的英文職場例句（使用標準半形撇號）","exampleZh":"例句的繁體中文翻譯"}',
+  ].join('\n');
+
+  const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.3, maxOutputTokens: 250 },
+    }),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Gemini 生成例句失敗 (${response.status})`);
+  }
+
+  const data = await response.json();
+  const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
+  const jsonMatch = raw.match(/\{[\s\S]*\}/);
+  if (!jsonMatch) {
+    throw new Error('AI 回傳格式無法解析');
+  }
+  return JSON.parse(jsonMatch[0]);
+}
+

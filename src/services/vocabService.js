@@ -1,6 +1,43 @@
 import { BUILTIN_VOCAB } from '../data/builtinVocab';
 
-export function getAllVocab(customWords = []) {
+let cached7000 = null;
+
+export function expand7000Entry(raw) {
+  const term = raw.t;
+  const meaning = raw.m;
+  return {
+    id: raw.id,
+    term,
+    phonetic: '',
+    pos: raw.p || '',
+    meaning,
+    source: `7000-L${raw.l}`,
+    category: `level-${raw.l}`,
+    level: raw.l,
+    unit: raw.u,
+    collocations: [],
+    example: `Try using "${term}" (${meaning}) naturally in a workplace sentence.`,
+    exampleZh: '',
+    speakingPrompt: `請在職場或日常溝通情境中，用「${term}（${meaning}）」口說造出一個完整句子。`,
+    keywords: [term.toLowerCase()],
+  };
+}
+
+export async function loadVocab7000() {
+  if (cached7000) return cached7000;
+  try {
+    const res = await fetch('/data/vocab7000.json');
+    if (!res.ok) return [];
+    const arr = await res.json();
+    if (!Array.isArray(arr)) return [];
+    cached7000 = arr.map(expand7000Entry);
+    return cached7000;
+  } catch {
+    return [];
+  }
+}
+
+export function getAllVocab(customWords = [], vocab7000 = []) {
   const customWithDefaults = (customWords || []).map((w) => ({
     ...w,
     source: w.source || 'custom',
@@ -14,7 +51,13 @@ export function getAllVocab(customWords = []) {
       w.speakingPrompt ||
       `請在職場溝通情境中，用「${w.term}」口說造出一個完整句子。`,
   }));
-  return [...BUILTIN_VOCAB, ...customWithDefaults];
+
+  const curatedTerms = new Set(BUILTIN_VOCAB.map((w) => w.term.toLowerCase()));
+  const deduped7000 = (vocab7000 || []).filter(
+    (w) => !curatedTerms.has(w.term.toLowerCase())
+  );
+
+  return [...BUILTIN_VOCAB, ...deduped7000, ...customWithDefaults];
 }
 
 export function createCustomWordEntry({
@@ -41,6 +84,7 @@ export function createCustomWordEntry({
     pos: (pos || 'phrase').trim(),
     meaning: cleanMeaning,
     source: 'custom',
+    category: 'custom',
     collocations: Array.isArray(collocations)
       ? collocations.filter(Boolean)
       : String(collocations || '')
@@ -58,12 +102,6 @@ export function createCustomWordEntry({
   };
 }
 
-/**
- * 支援批次匯入格式：
- * 1) JSON 陣列：[{"term": "...", "meaning": "...", "example": "..."}]
- * 2) 純文字多行（以 | 或 Tab 或半形逗號分隔）：
- *    term | meaning | example(選填) | pos(選填)
- */
 export function parseBatchImportText(rawText) {
   const text = (rawText || '').trim();
   if (!text) {
@@ -137,11 +175,16 @@ export function parseBatchImportText(rawText) {
   return { entries, errors };
 }
 
-export function filterVocab(words, { query = '', source = 'all', category = 'all' } = {}) {
+export function filterVocab(
+  words,
+  { query = '', source = 'all', category = 'all', level = 'all', unit = 'all' } = {}
+) {
   const q = query.trim().toLowerCase();
   return words.filter((w) => {
     if (source !== 'all' && w.source !== source) return false;
     if (category !== 'all' && (w.category || 'custom') !== category) return false;
+    if (level !== 'all' && w.level !== Number(level)) return false;
+    if (unit !== 'all' && w.unit !== Number(unit)) return false;
     if (!q) return true;
     return (
       w.term.toLowerCase().includes(q) ||
@@ -150,4 +193,3 @@ export function filterVocab(words, { query = '', source = 'all', category = 'all
     );
   });
 }
-
