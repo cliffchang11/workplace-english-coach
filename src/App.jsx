@@ -279,9 +279,6 @@ export default function App() {
             saveGeminiApiKey(k);
             setGeminiKey(k);
           }}
-          onFirebaseConfigChanged={() => {
-            refreshAuthAndData();
-          }}
           onClose={() => setShowSettings(false)}
         />
       )}
