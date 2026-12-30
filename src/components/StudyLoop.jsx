@@ -43,39 +43,7 @@ function buildClozeSentence(example, word) {
   return example;
 }
 
-function HighlightedExample({ example, word }) {
-  if (!example || !word) return <span>{example}</span>;
-  const candidates = Array.from(
-    new Set([word.term, ...(word.keywords || [])].filter(Boolean))
-  ).sort((a, b) => b.length - a.length);
-
-  if (candidates.length === 0) return <span>{example}</span>;
-
-  const pattern = new RegExp(
-    `(\\b(?:${candidates.map(escapeRegExp).join('|')})\\b)`,
-    'gi'
-  );
-  const parts = example.split(pattern);
-
-  return (
-    <span>
-      {parts.map((part, idx) => {
-        const isMatch = candidates.some(
-          (kw) => kw.toLowerCase() === part.toLowerCase()
-        );
-        return isMatch ? (
-          <mark key={idx} className="highlight-term">
-            {part}
-          </mark>
-        ) : (
-          <React.Fragment key={idx}>{part}</React.Fragment>
-        );
-      })}
-    </span>
-  );
-}
-
-function HighlightedStory({ text, words, onWordClick }) {
+function InteractiveText({ text, words, onWordClick }) {
   if (!text) return null;
   const candidates = Array.from(
     new Set(
@@ -208,6 +176,7 @@ export default function StudyLoop({
   const handleGoToIndex = useCallback(
     (nextIdx) => {
       if (!queue || nextIdx < 0 || nextIdx >= queue.length) return;
+      setLookupResult(null);
       if (phase !== 'recall') {
         resetSpeakingState();
         setPhase('speaking-warmup');
@@ -419,6 +388,68 @@ export default function StudyLoop({
     }
   };
 
+  const renderLookupCard = () => {
+    if (!lookupResult) return null;
+    return (
+      <div className="lookup-card">
+        <div className="row-between">
+          <div>
+            <strong style={{ fontSize: '1.1rem' }}>{lookupResult.term}</strong>{' '}
+            <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+              {lookupResult.pos}
+            </span>
+          </div>
+          <div style={{ display: 'flex', gap: '0.45rem', alignItems: 'center' }}>
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '0.3rem 0.6rem' }}
+              onClick={() => speakEnglish(lookupResult.term)}
+            >
+              <Volume2 size={14} />
+              發音
+            </button>
+            {!lookupLoading &&
+              lookupResult.meaning &&
+              !lookupResult.meaning.includes('未收錄') && (
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  style={{ padding: '0.3rem 0.7rem' }}
+                  disabled={
+                    Boolean(lookupAddedMap[lookupResult.term.toLowerCase()]) ||
+                    Boolean(lookupResult.id && vocabProgress[lookupResult.id])
+                  }
+                  onClick={() => {
+                    onAddWordToReview?.(lookupResult);
+                    setLookupAddedMap((prev) => ({
+                      ...prev,
+                      [lookupResult.term.toLowerCase()]: true,
+                    }));
+                  }}
+                >
+                  {lookupAddedMap[lookupResult.term.toLowerCase()] ||
+                  (lookupResult.id && vocabProgress[lookupResult.id])
+                    ? '已加入複習排程'
+                    : '＋ 加入我的 SRS 複習'}
+                </button>
+              )}
+            <button
+              type="button"
+              className="btn"
+              style={{ padding: '0.3rem 0.5rem' }}
+              aria-label="關閉查詞結果"
+              onClick={() => setLookupResult(null)}
+            >
+              ✕
+            </button>
+          </div>
+        </div>
+        <div style={{ marginTop: 4, fontWeight: 600 }}>{lookupResult.meaning}</div>
+      </div>
+    );
+  };
+
   const allRated = queue.every((w) => Boolean(ratedMap[w.id]));
   const hasMicroReading = Boolean(geminiApiKey);
   const totalStageCount = hasMicroReading ? 3 : 2;
@@ -549,7 +580,7 @@ export default function StudyLoop({
                   </button>
                 </div>
                 <p style={{ margin: '0.4rem 0', fontSize: '1.03rem', lineHeight: 1.7 }}>
-                  <HighlightedStory
+                  <InteractiveText
                     text={microStory.story}
                     words={queue}
                     onWordClick={handleLookupStoryWord}
@@ -565,55 +596,7 @@ export default function StudyLoop({
                 )}
               </div>
 
-              {lookupResult && (
-                <div className="lookup-card">
-                  <div className="row-between">
-                    <div>
-                      <strong style={{ fontSize: '1.1rem' }}>{lookupResult.term}</strong>{' '}
-                      <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                        {lookupResult.pos}
-                      </span>
-                    </div>
-                    <div style={{ display: 'flex', gap: '0.45rem' }}>
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ padding: '0.3rem 0.6rem' }}
-                        onClick={() => speakEnglish(lookupResult.term)}
-                      >
-                        <Volume2 size={14} />
-                        發音
-                      </button>
-                      {!lookupLoading &&
-                        lookupResult.meaning &&
-                        !lookupResult.meaning.includes('未收錄') && (
-                          <button
-                            type="button"
-                            className="btn btn-primary"
-                            style={{ padding: '0.3rem 0.7rem' }}
-                            disabled={
-                              Boolean(lookupAddedMap[lookupResult.term.toLowerCase()]) ||
-                              Boolean(lookupResult.id && vocabProgress[lookupResult.id])
-                            }
-                            onClick={() => {
-                              onAddWordToReview?.(lookupResult);
-                              setLookupAddedMap((prev) => ({
-                                ...prev,
-                                [lookupResult.term.toLowerCase()]: true,
-                              }));
-                            }}
-                          >
-                            {lookupAddedMap[lookupResult.term.toLowerCase()] ||
-                            (lookupResult.id && vocabProgress[lookupResult.id])
-                              ? '已加入複習排程'
-                              : '＋ 加入我的 SRS 複習'}
-                          </button>
-                        )}
-                    </div>
-                  </div>
-                  <div style={{ marginTop: 4, fontWeight: 600 }}>{lookupResult.meaning}</div>
-                </div>
-              )}
+              {renderLookupCard()}
               <div className="row-actions">
                 <button
                   type="button"
@@ -791,7 +774,11 @@ export default function StudyLoop({
               <div className="example-box">
                 <div className="row-between">
                   <strong style={{ fontSize: '1.05rem' }}>
-                    <HighlightedExample example={currentWord.example} word={currentWord} />
+                    <InteractiveText
+                      text={currentWord.example}
+                      words={[currentWord]}
+                      onWordClick={handleLookupStoryWord}
+                    />
                   </strong>
                   <button
                     type="button"
@@ -808,7 +795,12 @@ export default function StudyLoop({
                     {currentWord.exampleZh}
                   </div>
                 )}
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4 }}>
+                  提示：點擊例句中任何不會的單字即可聽發音、查意思並加入複習
+                </div>
               </div>
+
+              {renderLookupCard()}
 
               <div style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginTop: '0.6rem' }}>
                 <MessageSquare size={14} style={{ verticalAlign: 'middle', marginRight: 5 }} />
@@ -908,7 +900,11 @@ export default function StudyLoop({
 
           <div className="example-box">
             <div style={{ fontSize: '1.12rem', fontWeight: 600 }}>
-              <HighlightedExample example={currentWord.example} word={currentWord} />
+              <InteractiveText
+                text={currentWord.example}
+                words={[currentWord]}
+                onWordClick={handleLookupStoryWord}
+              />
             </div>
             {currentWord.exampleZh && (
               <div style={{ color: 'var(--text-muted)', marginTop: 6 }}>
@@ -934,6 +930,8 @@ export default function StudyLoop({
               </button>
             </div>
           </div>
+
+          {renderLookupCard()}
 
           <button
             type="button"
