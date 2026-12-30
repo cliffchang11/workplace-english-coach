@@ -339,7 +339,13 @@ export default function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="brand">
-          <BookOpen size={22} />
+          <img
+            src="/favicon.svg"
+            alt="FluentDesk Logo"
+            width={28}
+            height={28}
+            style={{ borderRadius: 7 }}
+          />
           <span>FluentDesk 職場英文教練</span>
         </div>
 

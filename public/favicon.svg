@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="fd-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1e3a8a" />
+      <stop offset="55%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#0ea5e9" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#fd-bg)" />
+  <!-- Speech bubble + open card silhouette -->
+  <path
+    d="M112 140 C112 118 130 100 152 100 L360 100 C382 100 400 118 400 140 L400 310 C400 332 382 350 360 350 L218 350 L144 410 C134 418 120 411 120 398 L120 350 C115 346 112 339 112 332 Z"
+    fill="#ffffff"
+  />
+  <!-- Sound wave / fluency bars inside bubble -->
+  <rect x="176" y="196" width="32" height="60" rx="16" fill="#2563eb" />
+  <rect x="240" y="156" width="32" height="140" rx="16" fill="#1d4ed8" />
+  <rect x="304" y="182" width="32" height="88" rx="16" fill="#0ea5e9" />
+</svg>
