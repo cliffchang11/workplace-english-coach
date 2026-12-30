@@ -33,6 +33,7 @@ import {
   getRemainingDailyNewCount,
   updateDailyStats,
   formatDateISO,
+  addDaysISO,
 } from './services/srsService';
 import Dashboard from './components/Dashboard';
 import StudyLoop from './components/StudyLoop';
@@ -143,9 +144,10 @@ export default function App() {
       .map((w) => w.id);
 
     const cohortIdSet = new Set([...existingIds, ...learnedTodayIds]);
-    const cohortWords = Array.from(cohortIdSet)
+    let cohortWords = Array.from(cohortIdSet)
       .map((id) => byId.get(id))
-      .filter(Boolean);
+      .filter(Boolean)
+      .slice(0, dailyLimit);
 
     // 2. 若不足每日設定數量，只補全新單字至 dailyLimit（複習字由「獨立複習入口」處理，不混入今日新字組）
     if (cohortWords.length < dailyLimit) {
@@ -372,6 +374,47 @@ export default function App() {
     await signOutUser();
   };
 
+  const handleResetTodayProgress = () => {
+    const todayStr = formatDateISO();
+    const yesterdayStr = addDaysISO(todayStr, -1);
+    persistState((prev) => {
+      const nextProgress = {};
+      for (const [id, p] of Object.entries(prev.vocabProgress || {})) {
+        if (p?.lastReviewed === todayStr) {
+          // 若是今天才初次學習的字（repetitions <= 1 且 lapses === 0 或無昨日歷史），移出今日進度變回新字
+          if ((p.repetitions || 0) <= 1 && (p.lapses || 0) === 0) {
+            continue;
+          }
+          nextProgress[id] = {
+            ...p,
+            lastReviewed: yesterdayStr,
+            dueDate: todayStr,
+          };
+        } else {
+          nextProgress[id] = p;
+        }
+      }
+      return {
+        ...prev,
+        vocabProgress: nextProgress,
+        todayCohort: null,
+        activeSession: null,
+        stats: {
+          ...prev.stats,
+          lastStudyDate:
+            prev.stats.lastStudyDate === todayStr ? yesterdayStr : prev.stats.lastStudyDate,
+          todayDate: null,
+          todayNewCount: 0,
+          todayReviewCount: 0,
+          todaySpokenCount: 0,
+        },
+      };
+    });
+    setResumeSessionData(null);
+    setStudyQueue([]);
+    setTab('dashboard');
+  };
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -503,6 +546,7 @@ export default function App() {
               settings: { ...prev.settings, geminiApiKey: clean },
             }));
           }}
+          onResetToday={handleResetTodayProgress}
           onClose={() => setShowSettings(false)}
         />
       )}

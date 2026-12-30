@@ -230,6 +230,12 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     // 點擊繼續應回到第 3 題
     fireEvent.click(screen.getByRole('button', { name: /繼續上次未完成進度/i }));
     expect(screen.getByText(/階段 1\/2：主動回憶 \(3 \/ 3\)/)).toBeInTheDocument();
+
+    // 測試設定頁的「重設今日學習進度」功能
+    fireEvent.click(screen.getByRole('button', { name: '開啟設定' }));
+    fireEvent.click(screen.getByRole('button', { name: /重設今日學習進度/i }));
+    fireEvent.click(screen.getByRole('button', { name: '關閉設定' }));
+    expect(screen.getByText(/0 \/ 3 字/)).toBeInTheDocument();
   });
 });
 
