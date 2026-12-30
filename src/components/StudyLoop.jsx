@@ -23,7 +23,9 @@ import {
   requestGeminiSpeakingFeedback,
   requestGeminiWordEnrichment,
   requestGeminiMicroStory,
+  requestGeminiWordLookup,
 } from '../services/geminiService';
+import { findWordInVocab } from '../services/vocabService';
 
 function escapeRegExp(str) {
   return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -73,36 +75,56 @@ function HighlightedExample({ example, word }) {
   );
 }
 
-function HighlightedStory({ text, words }) {
-  if (!text || !words?.length) return <span>{text}</span>;
+function HighlightedStory({ text, words, onWordClick }) {
+  if (!text) return null;
   const candidates = Array.from(
     new Set(
-      words
+      (words || [])
         .flatMap((w) => [w.term, ...(w.keywords || [])])
         .filter(Boolean)
     )
   ).sort((a, b) => b.length - a.length);
 
-  if (candidates.length === 0) return <span>{text}</span>;
-  const pattern = new RegExp(
-    `(\\b(?:${candidates.map(escapeRegExp).join('|')})\\b)`,
-    'gi'
-  );
+  const pattern =
+    candidates.length > 0
+      ? new RegExp(
+          `(\\b(?:${candidates.map(escapeRegExp).join('|')})\\b|[A-Za-z]+(?:'[A-Za-z]+)?)`,
+          'gi'
+        )
+      : /([A-Za-z]+(?:'[A-Za-z]+)?)/g;
   const parts = text.split(pattern);
 
   return (
     <span>
       {parts.map((part, idx) => {
-        const isMatch = candidates.some(
+        if (!part) return null;
+        const isTarget = candidates.some(
           (kw) => kw.toLowerCase() === part.toLowerCase()
         );
-        return isMatch ? (
-          <mark key={idx} className="highlight-term">
-            {part}
-          </mark>
-        ) : (
-          <React.Fragment key={idx}>{part}</React.Fragment>
-        );
+        if (isTarget) {
+          return (
+            <mark
+              key={idx}
+              className="highlight-term clickable-word"
+              onClick={() => onWordClick?.(part)}
+            >
+              {part}
+            </mark>
+          );
+        }
+        if (/^[A-Za-z]+(?:'[A-Za-z]+)?$/.test(part)) {
+          return (
+            <span
+              key={idx}
+              className="clickable-word"
+              title="點擊查詢單字並可加入複習"
+              onClick={() => onWordClick?.(part)}
+            >
+              {part}
+            </span>
+          );
+        }
+        return <React.Fragment key={idx}>{part}</React.Fragment>;
       })}
     </span>
   );
@@ -110,6 +132,7 @@ function HighlightedStory({ text, words }) {
 
 export default function StudyLoop({
   queue,
+  allVocab = [],
   vocabProgress,
   geminiApiKey,
   initialSession,
@@ -117,6 +140,7 @@ export default function StudyLoop({
   onSessionComplete,
   onRecordRecall,
   onRecordSpoken,
+  onAddWordToReview,
   onExit,
 }) {
   const [phase, setPhase] = useState(initialSession?.phase || 'recall'); // 'recall' | 'micro-reading' | 'speaking-warmup' | 'speaking-prompt' | 'completed'
@@ -137,6 +161,9 @@ export default function StudyLoop({
   const [microStory, setMicroStory] = useState(null);
   const [storyLoading, setStoryLoading] = useState(false);
   const [storyError, setStoryError] = useState('');
+  const [lookupResult, setLookupResult] = useState(null);
+  const [lookupLoading, setLookupLoading] = useState(false);
+  const [lookupAddedMap, setLookupAddedMap] = useState({});
 
   const recognitionRef = useRef(null);
 
@@ -343,6 +370,7 @@ export default function StudyLoop({
     if (!geminiApiKey || !queue?.length) return;
     setStoryLoading(true);
     setStoryError('');
+    setLookupResult(null);
     try {
       const story = await requestGeminiMicroStory({
         apiKey: geminiApiKey,
@@ -353,6 +381,41 @@ export default function StudyLoop({
       setStoryError(err.message);
     } finally {
       setStoryLoading(false);
+    }
+  };
+
+  const handleLookupStoryWord = async (rawToken) => {
+    const clean = (rawToken || '').trim();
+    if (!clean) return;
+    speakEnglish(clean);
+
+    const localMatch = findWordInVocab(allVocab, clean);
+    if (localMatch) {
+      setLookupResult(localMatch);
+      return;
+    }
+
+    if (!geminiApiKey) {
+      setLookupResult({
+        term: clean,
+        pos: '',
+        meaning: '內建字庫未收錄此詞形（填入 Gemini API Key 可即時查詢）',
+      });
+      return;
+    }
+
+    setLookupLoading(true);
+    setLookupResult({ term: clean, pos: '', meaning: '正在查詢...' });
+    try {
+      const aiRes = await requestGeminiWordLookup({
+        apiKey: geminiApiKey,
+        term: clean,
+      });
+      if (aiRes) setLookupResult(aiRes);
+    } catch (err) {
+      setLookupResult({ term: clean, pos: '', meaning: err.message });
+    } finally {
+      setLookupLoading(false);
     }
   };
 
@@ -486,14 +549,71 @@ export default function StudyLoop({
                   </button>
                 </div>
                 <p style={{ margin: '0.4rem 0', fontSize: '1.03rem', lineHeight: 1.7 }}>
-                  <HighlightedStory text={microStory.story} words={queue} />
+                  <HighlightedStory
+                    text={microStory.story}
+                    words={queue}
+                    onWordClick={handleLookupStoryWord}
+                  />
                 </p>
+                <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 4 }}>
+                  提示：點擊短文中任何不會的單字，可立即聽發音、查意思並加入複習！
+                </div>
                 {microStory.translation && (
                   <p style={{ margin: '0.5rem 0 0', color: 'var(--text-muted)', fontSize: '0.92rem' }}>
                     {microStory.translation}
                   </p>
                 )}
               </div>
+
+              {lookupResult && (
+                <div className="lookup-card">
+                  <div className="row-between">
+                    <div>
+                      <strong style={{ fontSize: '1.1rem' }}>{lookupResult.term}</strong>{' '}
+                      <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                        {lookupResult.pos}
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', gap: '0.45rem' }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '0.3rem 0.6rem' }}
+                        onClick={() => speakEnglish(lookupResult.term)}
+                      >
+                        <Volume2 size={14} />
+                        發音
+                      </button>
+                      {!lookupLoading &&
+                        lookupResult.meaning &&
+                        !lookupResult.meaning.includes('未收錄') && (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            style={{ padding: '0.3rem 0.7rem' }}
+                            disabled={
+                              Boolean(lookupAddedMap[lookupResult.term.toLowerCase()]) ||
+                              Boolean(lookupResult.id && vocabProgress[lookupResult.id])
+                            }
+                            onClick={() => {
+                              onAddWordToReview?.(lookupResult);
+                              setLookupAddedMap((prev) => ({
+                                ...prev,
+                                [lookupResult.term.toLowerCase()]: true,
+                              }));
+                            }}
+                          >
+                            {lookupAddedMap[lookupResult.term.toLowerCase()] ||
+                            (lookupResult.id && vocabProgress[lookupResult.id])
+                              ? '已加入複習排程'
+                              : '＋ 加入我的 SRS 複習'}
+                          </button>
+                        )}
+                    </div>
+                  </div>
+                  <div style={{ marginTop: 4, fontWeight: 600 }}>{lookupResult.meaning}</div>
+                </div>
+              )}
               <div className="row-actions">
                 <button
                   type="button"

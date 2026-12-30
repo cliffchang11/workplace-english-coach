@@ -129,10 +129,67 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
       fireEvent.click(screen.getByRole('button', { name: /想起來了/i }));
     }
 
-    // 全部評分完畢後點擊「進入微閱讀階段」，再點略過進入口說練習
+    // 全部評分完畢後點擊「進入微閱讀階段」，測試生成短文與點擊生字加入 SRS 複習
     fireEvent.click(screen.getByRole('button', { name: /進入微閱讀階段/i }));
     expect(screen.getByText('語境加值：本輪單字微閱讀')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: /略過，直接進入口說練習/i }));
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    title: 'Team Sync',
+                    story: 'It is crucial to align on our priorities.',
+                    translation: '對齊優先順序至關重要。',
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    fireEvent.click(screen.getByRole('button', { name: /生成本輪單字微閱讀短文/i }));
+    await waitFor(() => {
+      expect(screen.getByText('Team Sync')).toBeInTheDocument();
+    });
+
+    // 點擊短文中的非目標生字 crucial（模擬 AI 查詞並一鍵加入 SRS 複習）
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  text: JSON.stringify({
+                    term: 'crucial',
+                    pos: 'adj.',
+                    meaning: '至關重要的',
+                    example: 'Time management is crucial.',
+                  }),
+                },
+              ],
+            },
+          },
+        ],
+      }),
+    });
+
+    fireEvent.click(screen.getByText('crucial'));
+    await waitFor(() => {
+      expect(screen.getByText('至關重要的')).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole('button', { name: /加入我的 SRS 複習/i }));
+    expect(screen.getByRole('button', { name: /已加入複習排程/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /讀完了，進入階段 3/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /我已跟讀暖身完成/i }));
     const textarea = screen.getByLabelText(/辨識結果 \/ 口說句子/);
@@ -148,7 +205,7 @@ describe('FluentDesk 實質行為級端到端模擬測試', () => {
     const geminiCalls = fetchMock.mock.calls.filter(([url]) =>
       String(url).includes('generativelanguage.googleapis.com')
     );
-    expect(geminiCalls).toHaveLength(1);
+    expect(geminiCalls).toHaveLength(3);
   });
 
   it('模擬今日進度扣減與中斷後接續上次未完成進度', () => {

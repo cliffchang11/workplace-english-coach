@@ -22,7 +22,11 @@ import {
   getGeminiApiKey,
   saveGeminiApiKey,
 } from './services/storageService';
-import { getAllVocab, loadVocab7000 } from './services/vocabService';
+import {
+  getAllVocab,
+  loadVocab7000,
+  createCustomWordEntry,
+} from './services/vocabService';
 import {
   calculateNextSRS,
   buildStudyQueue,
@@ -316,6 +320,38 @@ export default function App() {
     }));
   };
 
+  const handleAddWordToReview = (wordInfo) => {
+    const todayStr = formatDateISO();
+    persistState((prev) => {
+      if (wordInfo.id && prev.vocabProgress[wordInfo.id]) {
+        return prev;
+      }
+      if (wordInfo.id) {
+        return {
+          ...prev,
+          vocabProgress: {
+            ...prev.vocabProgress,
+            [wordInfo.id]: calculateNextSRS(null, 'again', todayStr),
+          },
+        };
+      }
+      const entry = createCustomWordEntry({
+        term: wordInfo.term,
+        meaning: wordInfo.meaning,
+        pos: wordInfo.pos || 'v./n.',
+        example: wordInfo.example || '',
+      });
+      return {
+        ...prev,
+        customWords: [...prev.customWords, entry],
+        vocabProgress: {
+          ...prev.vocabProgress,
+          [entry.id]: calculateNextSRS(null, 'again', todayStr),
+        },
+      };
+    });
+  };
+
   const handleGoogleLogin = async () => {
     setAuthError('');
     try {
@@ -418,6 +454,7 @@ export default function App() {
         {tab === 'study' && (
           <StudyLoop
             queue={studyQueue}
+            allVocab={allVocab}
             vocabProgress={userState.vocabProgress}
             geminiApiKey={geminiKey}
             initialSession={resumeSessionData}
@@ -439,6 +476,7 @@ export default function App() {
             }}
             onRecordRecall={handleRecordRecall}
             onRecordSpoken={handleRecordSpoken}
+            onAddWordToReview={handleAddWordToReview}
             onExit={() => setTab('dashboard')}
           />
         )}

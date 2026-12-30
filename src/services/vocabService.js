@@ -175,6 +175,36 @@ export function parseBatchImportText(rawText) {
   return { entries, errors };
 }
 
+export function findWordInVocab(allVocab, rawTerm) {
+  const clean = (rawTerm || '').trim().toLowerCase().replace(/^[^a-z]+|[^a-z]+$/gi, '');
+  if (!clean || !Array.isArray(allVocab)) return null;
+
+  const byTerm = new Map();
+  for (const w of allVocab) {
+    const key = (w.term || '').toLowerCase();
+    if (!byTerm.has(key)) byTerm.set(key, w);
+  }
+
+  if (byTerm.has(clean)) return byTerm.get(clean);
+
+  const candidates = [];
+  if (clean.endsWith('ies')) candidates.push(`${clean.slice(0, -3)}y`);
+  if (clean.endsWith('es')) candidates.push(clean.slice(0, -2), clean.slice(0, -1));
+  if (clean.endsWith('s')) candidates.push(clean.slice(0, -1));
+  if (clean.endsWith('ied')) candidates.push(`${clean.slice(0, -3)}y`);
+  if (clean.endsWith('ed')) candidates.push(clean.slice(0, -2), clean.slice(0, -1));
+  if (clean.endsWith('ing')) {
+    const base = clean.slice(0, -3);
+    candidates.push(base, `${base}e`);
+  }
+  if (clean.endsWith('ly')) candidates.push(clean.slice(0, -2));
+
+  for (const c of candidates) {
+    if (byTerm.has(c)) return byTerm.get(c);
+  }
+  return null;
+}
+
 export function filterVocab(
   words,
   { query = '', source = 'all', category = 'all', level = 'all', unit = 'all' } = {}

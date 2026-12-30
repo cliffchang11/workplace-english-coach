@@ -420,6 +420,26 @@ body {
   font-weight: 800;
 }
 
+.clickable-word {
+  cursor: pointer;
+  border-bottom: 1px dotted transparent;
+  border-radius: 3px;
+  transition: background 0.12s, border-color 0.12s;
+}
+
+.clickable-word:hover {
+  background: #e0f2fe;
+  border-bottom-color: #0284c7;
+}
+
+.lookup-card {
+  background: #f8fafc;
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  padding: 0.9rem 1.1rem;
+  margin-top: 0.85rem;
+}
+
 .shortcut-hint {
   font-size: 0.78rem;
   color: var(--text-muted);
