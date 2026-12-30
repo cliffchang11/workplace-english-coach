@@ -31,7 +31,7 @@ export default function Dashboard({
   const dailyLimit = settings.dailyNewLimit || 5;
   const remainingNew = getRemainingDailyNewCount(stats, dailyLimit, todayStr);
   const cohortExtraNeeded = Math.max(0, Math.min(remainingNew, newWords.length));
-  const plannedTotal = Math.max(learnedTodayCount, Math.min(dailyLimit, learnedTodayCount + dueWords.length + cohortExtraNeeded));
+  const plannedTotal = Math.max(learnedTodayCount, Math.min(dailyLimit, learnedTodayCount + cohortExtraNeeded));
 
   const hasValidResume =
     activeSession &&
@@ -111,10 +111,10 @@ export default function Dashboard({
         )}
 
         <div className="alert info" style={{ marginTop: '1rem' }}>
-          今日單字組以 <strong>{dailyLimit}</strong> 個字為單位（已包含今日已學的{' '}
-          <strong>{learnedTodayCount}</strong> 字，將補齊剩餘{' '}
+          今日新單字組固定為 <strong>{dailyLimit}</strong> 個全新單字（今日已學{' '}
+          <strong>{learnedTodayCount}</strong> 字，待補{' '}
           <strong>{cohortExtraNeeded}</strong> 個新字，共{' '}
-          <strong>{plannedTotal}</strong> 字可隨時回顧與接續口說）。
+          <strong>{plannedTotal}</strong> 字）。昨日到期複習字（<strong>{dueWords.length}</strong> 字）請點下方「獨立複習入口」複習。
         </div>
 
         <div className="row-actions">
