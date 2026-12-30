@@ -12,13 +12,11 @@ export async function requestGeminiSpeakingFeedback({
   }
 
   const prompt = [
-    '你是一位專業的職場英文口說教練，請用繁體中文簡潔回覆（不超過 120 字）。',
+    '你是一位專業的職場英文口說教練，請用繁體中文具體指出錯在哪裡並給出改寫建議。',
     `目標單字/片語：${targetWord.term}（${targetWord.meaning}）`,
     `情境題目：${targetWord.speakingPrompt}`,
     `學習者口說出的句子：「${userSentence}」`,
-    '請提供：',
-    '1. 文法與用字自然度簡評（若有錯請直接指出）',
-    '2. 一句更道地自然的職場改寫示範（英文）',
+    '請回傳純 JSON，格式：{"feedback":"具體指出文法/冠詞/搭配詞哪裡有誤與原因（若完全正確也請肯定說明）","suggestion":"一句更道地自然的職場英文改寫示範"}',
   ].join('\n');
 
   const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
@@ -27,8 +25,9 @@ export async function requestGeminiSpeakingFeedback({
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: {
-        temperature: 0.4,
-        maxOutputTokens: 400,
+        temperature: 0.3,
+        maxOutputTokens: 1000,
+        responseMimeType: 'application/json',
       },
     }),
   });
@@ -43,7 +42,23 @@ export async function requestGeminiSpeakingFeedback({
   if (!text) {
     throw new Error('Gemini API 未回傳有效批改內容');
   }
-  return text.trim();
+  try {
+    const jsonMatch = text.match(/\{[\s\S]*\}/);
+    if (jsonMatch) {
+      const parsed = JSON.parse(jsonMatch[0]);
+      if (parsed.feedback || parsed.suggestion) {
+        return [
+          parsed.feedback ? `原因說明：${parsed.feedback}` : '',
+          parsed.suggestion ? `道地建議：${parsed.suggestion}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n');
+      }
+    }
+  } catch {
+    // Fallback to plain text if non-JSON
+  }
+  return text.replace(/\*\*/g, '').trim();
 }
 
 export async function requestGeminiWordEnrichment({ apiKey, word }) {
