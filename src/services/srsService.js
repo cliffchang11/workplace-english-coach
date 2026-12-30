@@ -101,13 +101,21 @@ export function getRemainingDailyNewCount(
 export function buildStudyQueue(
   allVocab,
   vocabProgress = {},
-  { newLimit = 5, mode = 'daily', todayStr = formatDateISO() } = {}
+  { newLimit = 5, mode = 'daily', todayStr = formatDateISO(), capTotal = false } = {}
 ) {
   const due = getDueWords(allVocab, vocabProgress, todayStr);
   if (mode === 'review-only') {
     if (due.length > 0) return due;
     // 若無今日到期字，允許使用者複習已學過的字
     return allVocab.filter((w) => Boolean(vocabProgress[w.id]));
+  }
+
+  if (capTotal && newLimit > 0) {
+    const maxDue = Math.min(due.length, Math.floor(newLimit / 2));
+    const selectedDue = due.slice(0, maxDue);
+    const freshSlots = Math.max(0, newLimit - selectedDue.length);
+    const fresh = getNewWords(allVocab, vocabProgress).slice(0, freshSlots);
+    return [...selectedDue, ...fresh];
   }
 
   const fresh = getNewWords(allVocab, vocabProgress).slice(0, Math.max(0, newLimit));

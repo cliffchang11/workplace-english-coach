@@ -1,5 +1,28 @@
-const GEMINI_ENDPOINT =
-  'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent';
+const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+
+async function callGeminiWithRetry(apiKey, bodyPayload) {
+  let lastError = null;
+  for (const model of GEMINI_MODELS) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(bodyPayload),
+      });
+      if (response.ok) {
+        return response.json();
+      }
+      const errText = await response.text().catch(() => '');
+      lastError = new Error(`Gemini API 呼叫失敗 (${response.status})：${errText.slice(0, 120)}`);
+      if (response.status !== 503 && response.status !== 429) {
+        throw lastError;
+      }
+      await new Promise((r) => setTimeout(r, 800));
+    }
+  }
+  throw lastError || new Error('Gemini API 暫時無法連線，請稍後再試');
+}
 
 export async function requestGeminiSpeakingFeedback({
   apiKey,
@@ -19,25 +42,14 @@ export async function requestGeminiSpeakingFeedback({
     '請回傳純 JSON，格式：{"feedback":"具體指出文法/冠詞/搭配詞哪裡有誤與原因（若完全正確也請肯定說明）","suggestion":"一句更道地自然的職場英文改寫示範"}',
   ].join('\n');
 
-  const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 1000,
-        responseMimeType: 'application/json',
-      },
-    }),
+  const data = await callGeminiWithRetry(cleanKey, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.3,
+      maxOutputTokens: 1000,
+      responseMimeType: 'application/json',
+    },
   });
-
-  if (!response.ok) {
-    const errText = await response.text().catch(() => '');
-    throw new Error(`Gemini API 呼叫失敗 (${response.status})：${errText.slice(0, 120)}`);
-  }
-
-  const data = await response.json();
   const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
   if (!text) {
     throw new Error('Gemini API 未回傳有效批改內容');
@@ -70,24 +82,14 @@ export async function requestGeminiWordEnrichment({ apiKey, word }) {
     '請回傳純 JSON，格式：{"collocations":["搭配詞1","搭配詞2"],"example":"一句自然的英文職場例句","exampleZh":"繁體中文翻譯"}',
   ].join('\n');
 
-  const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 600,
-        responseMimeType: 'application/json',
-      },
-    }),
+  const data = await callGeminiWithRetry(cleanKey, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.3,
+      maxOutputTokens: 600,
+      responseMimeType: 'application/json',
+    },
   });
-
-  if (!response.ok) {
-    throw new Error(`Gemini 生成例句失敗 (${response.status})`);
-  }
-
-  const data = await response.json();
   const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
@@ -110,24 +112,14 @@ export async function requestGeminiMicroStory({ apiKey, words = [] }) {
     '請回傳純 JSON，格式：{"title":"短文標題","story":"英文短文內容","translation":"繁體中文翻譯"}',
   ].join('\n');
 
-  const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.5,
-        maxOutputTokens: 1200,
-        responseMimeType: 'application/json',
-      },
-    }),
+  const data = await callGeminiWithRetry(cleanKey, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.5,
+      maxOutputTokens: 1200,
+      responseMimeType: 'application/json',
+    },
   });
-
-  if (!response.ok) {
-    throw new Error(`Gemini 微閱讀生成失敗 (${response.status})`);
-  }
-
-  const data = await response.json();
   const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {
@@ -142,24 +134,14 @@ export async function requestGeminiWordLookup({ apiKey, term }) {
 
   const prompt = `請查詢英文單字「${term}」在職場／通用英文中的詞性與繁體中文釋義，回傳純 JSON：{"term":"${term}","pos":"詞性","meaning":"繁體中文釋義","example":"一句簡短英文例句"}`;
 
-  const response = await fetch(`${GEMINI_ENDPOINT}?key=${encodeURIComponent(cleanKey)}`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 400,
-        responseMimeType: 'application/json',
-      },
-    }),
+  const data = await callGeminiWithRetry(cleanKey, {
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      temperature: 0.2,
+      maxOutputTokens: 400,
+      responseMimeType: 'application/json',
+    },
   });
-
-  if (!response.ok) {
-    throw new Error(`查詞失敗 (${response.status})`);
-  }
-
-  const data = await response.json();
   const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
   const jsonMatch = raw.match(/\{[\s\S]*\}/);
   if (!jsonMatch) {

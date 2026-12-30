@@ -147,7 +147,7 @@ export default function App() {
       .map((id) => byId.get(id))
       .filter(Boolean);
 
-    // 2. 若不足每日設定數量（例如已學 8 個、設定 10 個，就補上 2 個），補齊到 dailyLimit
+    // 2. 若不足每日設定數量，補齊到 dailyLimit（單輪總數固定不超過 dailyLimit）
     if (cohortWords.length < dailyLimit) {
       const candidates = buildStudyQueue(
         allVocab.filter((w) => !cohortIdSet.has(w.id)),
@@ -156,6 +156,7 @@ export default function App() {
           newLimit: dailyLimit - cohortWords.length,
           mode: 'daily',
           todayStr,
+          capTotal: true,
         }
       );
       for (const w of candidates) {
