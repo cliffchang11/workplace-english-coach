@@ -12,9 +12,9 @@ export default function Dashboard({
   userState,
   onChangeDailyLimit,
   onStartDailyLoop,
-  onStartExtraLoop,
   onResumeSession,
-  onStartReviewOnly,
+  onStartDueReview,
+  onStartAllLearnedReview,
 }) {
   const todayStr = formatDateISO();
   const { vocabProgress, stats, settings, activeSession } = userState;
@@ -131,11 +131,21 @@ export default function Dashboard({
           <button
             type="button"
             className="btn"
-            disabled={learnedCount === 0}
-            onClick={onStartReviewOnly}
+            disabled={dueWords.length === 0}
+            onClick={onStartDueReview}
           >
             <RotateCcw size={16} />
-            獨立複習入口（{dueWords.length > 0 ? `${dueWords.length} 字到期` : `複習已學 ${learnedCount} 字`}）
+            今日到期複習（{dueWords.length} 字）
+          </button>
+
+          <button
+            type="button"
+            className="btn"
+            disabled={learnedCount === 0}
+            onClick={onStartAllLearnedReview}
+          >
+            <RotateCcw size={16} />
+            總複習：全部已學（{learnedCount} 字）
           </button>
         </div>
       </div>

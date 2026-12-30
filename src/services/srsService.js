@@ -104,9 +104,14 @@ export function buildStudyQueue(
   { newLimit = 5, mode = 'daily', todayStr = formatDateISO(), includeDue = true } = {}
 ) {
   const due = getDueWords(allVocab, vocabProgress, todayStr);
+  if (mode === 'due-only') {
+    return due;
+  }
+  if (mode === 'all-learned') {
+    return allVocab.filter((w) => Boolean(vocabProgress[w.id]));
+  }
   if (mode === 'review-only') {
     if (due.length > 0) return due;
-    // 若無今日到期字，允許使用者複習已學過的字
     return allVocab.filter((w) => Boolean(vocabProgress[w.id]));
   }
 

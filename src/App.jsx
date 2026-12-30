@@ -277,9 +277,9 @@ export default function App() {
     setTab('study');
   };
 
-  const handleStartReviewOnly = () => {
+  const handleStartReviewMode = (reviewMode) => {
     const q = buildStudyQueue(allVocab, userState.vocabProgress, {
-      mode: 'review-only',
+      mode: reviewMode,
       todayStr: formatDateISO(),
     });
     setResumeSessionData(null);
@@ -489,9 +489,9 @@ export default function App() {
             userState={userState}
             onChangeDailyLimit={handleChangeDailyLimit}
             onStartDailyLoop={() => handleStartDailyLoop('all')}
-            onStartExtraLoop={handleStartExtraLoop}
             onResumeSession={handleResumeSession}
-            onStartReviewOnly={handleStartReviewOnly}
+            onStartDueReview={() => handleStartReviewMode('due-only')}
+            onStartAllLearnedReview={() => handleStartReviewMode('all-learned')}
           />
         )}
 
